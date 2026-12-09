@@ -17,6 +17,106 @@ function escapeHtml(text) {
         .replace(/"/g, '&quot;');
 }
 
+function obtenerTiempoBaseEjercicio(ej) {
+    return Math.max(0, parseInt(ej?.duracion, 10) || 0);
+}
+
+function obtenerTiempoEjercicioEnSesion(ses, ej) {
+    const custom = ses?.tiemposEjercicios?.[ej?.id];
+    if (custom !== undefined && custom !== null && custom !== '' && Number.isFinite(Number(custom))) {
+        return Math.max(0, parseInt(custom, 10));
+    }
+    return obtenerTiempoBaseEjercicio(ej);
+}
+
+function calcularDuracionTotalSesion(ses) {
+    const ejMap = new Map(todosLosEjercicios.map(e => [e.id, e]));
+    const lista = Array.isArray(ses?.ejercicios) ? ses.ejercicios : [];
+    if (lista.length === 0) return 0;
+    let total = 0;
+    let resolvedAny = false;
+    lista.forEach(id => {
+        const ej = ejMap.get(id);
+        if (ej) {
+            resolvedAny = true;
+            total += obtenerTiempoEjercicioEnSesion(ses, ej);
+        } else if (ses?.tiemposEjercicios?.[id] !== undefined) {
+            resolvedAny = true;
+            total += Math.max(0, parseInt(ses.tiemposEjercicios[id], 10) || 0);
+        }
+    });
+    if (!resolvedAny && typeof ses?.duracionTotal === 'number') {
+        return Math.max(0, ses.duracionTotal);
+    }
+    return total;
+}
+
+function actualizarTiempoTotalModal() {
+    const totalEl = document.getElementById('sesion-tiempo-total');
+    if (!totalEl) return;
+    let total = 0;
+    document.querySelectorAll('#sesion-ejercicios-list .chk-ej:checked').forEach(cb => {
+        const input = document.querySelector(`#sesion-ejercicios-list .input-ej-tiempo[data-ej-id="${cb.value}"]`);
+        const mins = input ? (Math.max(0, parseInt(input.value, 10) || 0)) : 0;
+        total += mins;
+    });
+    totalEl.textContent = `Total sesión: ${total} min`;
+}
+
+function recogerEjerciciosYTiemposModal() {
+    const ejercicios = [];
+    const tiemposEjercicios = {};
+    let duracionTotal = 0;
+    document.querySelectorAll('#sesion-ejercicios-list .chk-ej:checked').forEach(cb => {
+        const id = cb.value;
+        const input = document.querySelector(`#sesion-ejercicios-list .input-ej-tiempo[data-ej-id="${id}"]`);
+        const mins = input ? Math.max(0, parseInt(input.value, 10) || 0) : 0;
+        ejercicios.push(id);
+        tiemposEjercicios[id] = mins;
+        duracionTotal += mins;
+    });
+    return { ejercicios, tiemposEjercicios, duracionTotal };
+}
+
+function renderListaEjerciciosSesion(seleccionados = [], tiemposGuardados = {}) {
+    const listEl = document.getElementById('sesion-ejercicios-list');
+    if (!listEl) return;
+
+    if (todosLosEjercicios.length === 0) {
+        listEl.innerHTML = '<p class="text-sm text-slate-500 col-span-full">No hay ejercicios creados en este equipo.</p>';
+        actualizarTiempoTotalModal();
+        return;
+    }
+
+    const selSet = new Set(seleccionados || []);
+    listEl.innerHTML = todosLosEjercicios.map(ej => {
+        const checked = selSet.has(ej.id);
+        const baseMin = obtenerTiempoBaseEjercicio(ej);
+        const rawGuardado = tiemposGuardados?.[ej.id];
+        const valorMin = (checked && rawGuardado !== undefined && rawGuardado !== null && rawGuardado !== '' && Number.isFinite(Number(rawGuardado)))
+            ? Math.max(0, parseInt(rawGuardado, 10))
+            : baseMin;
+
+        return `
+            <div class="sesion-ej-row flex items-center justify-between gap-2 p-2 rounded-lg border transition-colors ${checked ? 'bg-purple-50/70 border-purple-300' : 'bg-white border-slate-200'}">
+                <label class="flex items-center gap-2 min-w-0 flex-1 cursor-pointer">
+                    <input type="checkbox" value="${ej.id}" class="chk-ej rounded text-purple-600 focus:ring-purple-500 shrink-0" ${checked ? 'checked' : ''}>
+                    <div class="min-w-0">
+                        <div class="text-sm font-medium text-slate-800 truncate" title="${escapeHtml(ej.nombre)}">${escapeHtml(ej.nombre)}</div>
+                        <div class="text-[11px] text-slate-500">Programado: ${baseMin} min</div>
+                    </div>
+                </label>
+                <div class="flex items-center gap-1 shrink-0">
+                    <input type="number" min="0" step="1" data-ej-id="${ej.id}" value="${valorMin}" class="input-ej-tiempo w-16 px-2 py-1 border border-slate-300 rounded text-xs font-bold text-right text-slate-800 bg-white focus:outline-none focus:ring-1 focus:ring-purple-500 disabled:bg-slate-100 disabled:text-slate-400" title="Minutos para este ejercicio en esta sesión" ${checked ? '' : 'disabled'}>
+                    <span class="text-[11px] text-slate-500 font-medium">min</span>
+                </div>
+            </div>
+        `;
+    }).join('');
+
+    actualizarTiempoTotalModal();
+}
+
 export function initSesiones() {
     if (!auth.currentUser) return;
     
@@ -24,7 +124,7 @@ export function initSesiones() {
     
     const prepSesion = () => {
         if (!document.getElementById('form-sesion').dataset.editId) {
-            document.getElementById('sesion-ejercicios-list').innerHTML = todosLosEjercicios.map(ej => `<label><input type="checkbox" value="${ej.id}" class="chk-ej"> ${ej.nombre}</label>`).join('<br>');
+            renderListaEjerciciosSesion([], {});
             
             const jugadoresEquipo = todosLosJugadores.filter(j => j.equipoId === equipoIdActivo);
             document.getElementById('sesion-jugadores-list').innerHTML = jugadoresEquipo.length > 0 
@@ -35,6 +135,32 @@ export function initSesiones() {
             document.querySelector('#modal-sesion h3').innerText = "Planificar Sesión";
         }
     };
+
+    const ejerciciosListEl = document.getElementById('sesion-ejercicios-list');
+    if (ejerciciosListEl) {
+        ejerciciosListEl.addEventListener('change', (e) => {
+            const chk = e.target.closest('.chk-ej');
+            if (!chk) return;
+            const row = chk.closest('.sesion-ej-row');
+            const input = row ? row.querySelector('.input-ej-tiempo') : null;
+            if (input) {
+                input.disabled = !chk.checked;
+            }
+            if (row) {
+                row.classList.toggle('bg-purple-50/70', chk.checked);
+                row.classList.toggle('border-purple-300', chk.checked);
+                row.classList.toggle('bg-white', !chk.checked);
+                row.classList.toggle('border-slate-200', !chk.checked);
+            }
+            actualizarTiempoTotalModal();
+        });
+
+        ejerciciosListEl.addEventListener('input', (e) => {
+            if (e.target.classList.contains('input-ej-tiempo')) {
+                actualizarTiempoTotalModal();
+            }
+        });
+    }
 
     const closeModSes = bindModal('modal-sesion', 'btn-open-modal-sesion', 'btn-close-modal-sesion', 'btn-cancel-modal-sesion', () => {
         document.getElementById('form-sesion').reset();
@@ -50,11 +176,14 @@ export function initSesiones() {
             return;
         }
 
+        const { ejercicios, tiemposEjercicios, duracionTotal } = recogerEjerciciosYTiemposModal();
         const data = {
             fecha: document.getElementById('input-sesion-fecha').value,
             objetivo: document.getElementById('input-sesion-objetivo').value,
             descripcion: document.getElementById('input-sesion-descripcion').value,
-            ejercicios: Array.from(document.querySelectorAll('.chk-ej:checked')).map(cb => cb.value),
+            ejercicios,
+            tiemposEjercicios,
+            duracionTotal,
             asistencia: Array.from(document.querySelectorAll('.chk-jug:checked')).map(cb => cb.value),
             equipoId: equipoIdActivo
         };
@@ -76,11 +205,14 @@ export function initSesiones() {
     const btnExportModalPdf = document.getElementById('btn-export-sesion-pdf-modal');
     if (btnExportModalPdf) {
         btnExportModalPdf.addEventListener('click', async () => {
+            const { ejercicios, tiemposEjercicios, duracionTotal } = recogerEjerciciosYTiemposModal();
             const sesionSnapshot = {
                 fecha: document.getElementById('input-sesion-fecha').value || new Date().toISOString().split('T')[0],
                 objetivo: document.getElementById('input-sesion-objetivo').value.trim() || 'Sesión de entrenamiento',
                 descripcion: document.getElementById('input-sesion-descripcion').value || '',
-                ejercicios: Array.from(document.querySelectorAll('.chk-ej:checked')).map(cb => cb.value),
+                ejercicios,
+                tiemposEjercicios,
+                duracionTotal,
                 asistencia: Array.from(document.querySelectorAll('.chk-jug:checked')).map(cb => cb.value)
             };
             const equipoNombre = todosLosEquipos.find(eq => eq.id === equipoIdActivo)?.nombre || '';
@@ -143,6 +275,7 @@ function dibujarSesiones() {
     document.dispatchEvent(new Event('sesionesActualizadas'));
 
     sesionesEquipo.forEach(ses => {
+        const duracionTotal = calcularDuracionTotalSesion(ses);
         const card = document.createElement('div');
         card.className = 'bg-white rounded-xl shadow-sm border p-5 relative flex flex-col group transition-all duration-300 hover:-translate-y-1 hover:shadow-md';
         card.innerHTML = `
@@ -153,10 +286,11 @@ function dibujarSesiones() {
             <div class="font-bold text-slate-700 mb-2">${escapeHtml(ses.fecha)}</div>
             <h4 class="font-bold text-lg mb-2 line-clamp-2" title="${escapeHtml(ses.objetivo)}">${escapeHtml(ses.objetivo)}</h4>
             ${ses.descripcion ? `<p class="text-sm text-slate-500 line-clamp-3 mb-3 whitespace-pre-wrap">${escapeHtml(ses.descripcion)}</p>` : ''}
-            <div class="mt-auto pt-3 border-t text-sm text-slate-500 flex items-center justify-between gap-2">
-                <div>
-                    <i class="fa-solid fa-clipboard-list mr-1"></i> Ejercicios: <span class="font-bold text-slate-700">${ses.ejercicios?.length || 0}</span> | 
-                    <i class="fa-solid fa-users mr-1"></i> Asistencia: <span class="font-bold text-slate-700">${ses.asistencia?.length || 0}</span>
+            <div class="mt-auto pt-3 border-t text-xs sm:text-sm text-slate-500 flex items-center justify-between gap-2">
+                <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <span><i class="fa-solid fa-clipboard-list mr-1"></i> Ej: <span class="font-bold text-slate-700">${ses.ejercicios?.length || 0}</span></span>
+                    <span><i class="fa-regular fa-clock mr-1"></i> <span class="font-bold text-purple-700">${duracionTotal}m</span></span>
+                    <span><i class="fa-solid fa-users mr-1"></i> <span class="font-bold text-slate-700">${ses.asistencia?.length || 0}</span></span>
                 </div>
                 <button type="button" class="btn-pdf-ses px-2.5 py-1 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1 shrink-0" title="Exportar sesión a PDF">
                     <i class="fa-solid fa-file-pdf"></i> PDF
@@ -194,11 +328,8 @@ function dibujarSesiones() {
             document.getElementById('input-sesion-objetivo').value = ses.objetivo;
             document.getElementById('input-sesion-descripcion').value = ses.descripcion || '';
             
-            // Build the lists with checked states based on the session data
-            document.getElementById('sesion-ejercicios-list').innerHTML = todosLosEjercicios.map(ej => {
-                const checked = (ses.ejercicios || []).includes(ej.id) ? 'checked' : '';
-                return `<label><input type="checkbox" value="${ej.id}" class="chk-ej" ${checked}> ${ej.nombre}</label>`;
-            }).join('<br>');
+            // Build the lists with checked states and session-specific exercise durations
+            renderListaEjerciciosSesion(ses.ejercicios || [], ses.tiemposEjercicios || {});
             
             const jugadoresEquipo = todosLosJugadores.filter(j => j.equipoId === equipoIdActivo);
             document.getElementById('sesion-jugadores-list').innerHTML = jugadoresEquipo.length > 0 

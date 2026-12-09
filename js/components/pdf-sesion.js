@@ -124,7 +124,15 @@ function buildSesionPdfElement({ sesion, equipoNombre, ejerciciosConImagenes, as
     wrapper.style.boxSizing = 'border-box';
     wrapper.style.padding = '8px 10px';
 
-    const duracionTotal = ejerciciosConImagenes.reduce((acc, item) => acc + (parseInt(item.ej.duracion, 10) || 0), 0);
+    const getDuracionEnSesion = (ej) => {
+        const custom = sesion?.tiemposEjercicios?.[ej?.id];
+        if (custom !== undefined && custom !== null && custom !== '' && Number.isFinite(Number(custom))) {
+            return Math.max(0, parseInt(custom, 10));
+        }
+        return Math.max(0, parseInt(ej?.duracion, 10) || 0);
+    };
+
+    const duracionTotal = ejerciciosConImagenes.reduce((acc, item) => acc + getDuracionEnSesion(item.ej), 0);
     const fechaLegible = formatearFechaLegible(sesion.fecha);
 
     const asistenciaHTML = asistentes.length > 0
@@ -140,23 +148,28 @@ function buildSesionPdfElement({ sesion, equipoNombre, ejerciciosConImagenes, as
             const cat = ej.categoria || 'Táctico';
             const catBg = cat === 'Táctico' ? '#2563eb' : (cat === 'Físico' ? '#059669' : '#d97706');
             const modalidad = ej.modalidad === 'Ambos' ? 'Fútbol 11 / Fútbol 7' : (ej.modalidad || 'F11 / F7');
+            const durEnSesion = getDuracionEnSesion(ej);
+            const durBase = Math.max(0, parseInt(ej.duracion, 10) || 0);
+            const durLabelHtml = (durBase > 0 && durBase !== durEnSesion)
+                ? `${durEnSesion} min <span style="font-size: 9px; color: #64748b; font-weight: 500;">(base ${durBase}')</span>`
+                : `${durEnSesion} min`;
 
             const metaItems = [];
-            metaItems.push({ label: 'Duración', val: ej.duracion ? `${ej.duracion} min` : '-' });
+            metaItems.push({ label: 'Duración', html: durLabelHtml });
             metaItems.push({
                 label: 'Series / Reps',
-                val: (ej.repeticiones && ej.tiempoRep)
+                html: escapeHtml((ej.repeticiones && ej.tiempoRep)
                     ? `${ej.repeticiones} × ${ej.tiempoRep}'${ej.descanso ? ` (desc. ${ej.descanso}')` : ''}`
-                    : (ej.repeticiones ? `${ej.repeticiones} rep.` : '-')
+                    : (ej.repeticiones ? `${ej.repeticiones} rep.` : '-'))
             });
-            metaItems.push({ label: 'Intensidad', val: ej.intensidad || '-' });
-            metaItems.push({ label: 'Jugadores', val: ej.jugadores || '-' });
-            metaItems.push({ label: 'Modalidad', val: modalidad });
+            metaItems.push({ label: 'Intensidad', html: escapeHtml(ej.intensidad || '-') });
+            metaItems.push({ label: 'Jugadores', html: escapeHtml(ej.jugadores || '-') });
+            metaItems.push({ label: 'Modalidad', html: escapeHtml(modalidad) });
 
             const metaGridHTML = metaItems.map(m => `
                 <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 5px 8px;">
                     <div style="font-size: 9px; text-transform: uppercase; letter-spacing: 0.4px; color: #64748b; font-weight: 700;">${escapeHtml(m.label)}</div>
-                    <div style="font-size: 11px; color: #0f172a; font-weight: 700; margin-top: 1px;">${escapeHtml(m.val)}</div>
+                    <div style="font-size: 11px; color: #0f172a; font-weight: 700; margin-top: 1px;">${m.html}</div>
                 </div>
             `).join('');
 
