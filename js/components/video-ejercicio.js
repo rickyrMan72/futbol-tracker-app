@@ -817,7 +817,7 @@ export async function exportarEjercicioVideo(ejercicio, { equipoNombre = '' } = 
                                 if (t) o.keyframes[idx + 2] = { x: t.x, y: t.y };
                             });
                         }
-                        if (o.type === 'group' && o.getObjects().length >= 5 && !o.isFieldLine && !o.isPlayer && !o.isBall && !o.isCone && !o.isPica && !o.isMiniPorteria) {
+                        if (o.type === 'group' && o.getObjects().length >= 5 && !o.isFieldLine && !o.isPlayer && !o.isBall && !o.isCone && !o.isPica && !o.isMiniPorteria && !o.isPorteria) {
                             staticCanvas.remove(o);
                         }
                     });

@@ -57,7 +57,7 @@ export function saveState() {
     });
     
     const state = JSON.stringify(canvas.toJSON([
-        'id', 'isPlayer', 'isBall', 'isCone', 'isPortero', 'isPica', 'isMiniPorteria', 'keyframes', 'isFieldLine', 
+        'id', 'isPlayer', 'isBall', 'isCone', 'isPortero', 'isPica', 'isMiniPorteria', 'isPorteria', 'keyframes', 'isFieldLine', 
         'hasControls', 'hasBorders', 'lockScalingX', 'lockScalingY', 'lockRotation'
     ]));
     
@@ -110,7 +110,7 @@ export function getCanvas() {
 export function drawFieldOnCanvas(targetCanvas, type) {
     if (!targetCanvas) return null;
     targetCanvas.getObjects().forEach(o => {
-        if (o.isFieldLine || (o.type === 'group' && o.getObjects().length >= 5 && !o.isPlayer && !o.isBall && !o.isCone && !o.isPica && !o.isMiniPorteria)) {
+        if (o.isFieldLine || (o.type === 'group' && o.getObjects().length >= 5 && !o.isPlayer && !o.isBall && !o.isCone && !o.isPica && !o.isMiniPorteria && !o.isPorteria)) {
             targetCanvas.remove(o);
         }
     });
@@ -412,6 +412,29 @@ function setupCanvasEvents() {
                 left: centerX, top: centerY, originX: 'center', originY: 'center', hasControls: false, transparentCorners: false,
                 isMiniPorteria: true
             });
+        } else if (type === 'porteria') {
+            const netBg = new fabric.Rect({
+                left: 0, top: 0, width: 60, height: 18,
+                fill: 'rgba(255, 255, 255, 0.22)', stroke: 'rgba(255, 255, 255, 0.5)', strokeWidth: 1,
+                originX: 'center', originY: 'center'
+            });
+            const netMesh = new fabric.Path(
+                'M -22 -9 L -22 9 M -14 -9 L -14 9 M -6 -9 L -6 9 M 2 -9 L 2 9 M 10 -9 L 10 9 M 18 -9 L 18 9 M -30 -3 L 30 -3 M -30 3 L 30 3',
+                {
+                    fill: 'transparent', stroke: 'rgba(255, 255, 255, 0.52)', strokeWidth: 0.9,
+                    originX: 'center', originY: 'center'
+                }
+            );
+            const frame = new fabric.Path('M -30 9 L -30 -9 L 30 -9 L 30 9', {
+                fill: 'transparent', stroke: '#ffffff', strokeWidth: 3.6,
+                strokeLineCap: 'round', strokeLineJoin: 'round',
+                originX: 'center', originY: 'center',
+                shadow: new fabric.Shadow({ color: 'rgba(15,23,42,0.5)', blur: 5, offsetY: 2 })
+            });
+            group = new fabric.Group([netBg, netMesh, frame], {
+                left: centerX, top: centerY, originX: 'center', originY: 'center', hasControls: false, transparentCorners: false,
+                isPorteria: true
+            });
         } else {
             const circle = new fabric.Circle({ radius: 12, fill: color, stroke: '#ffffff', strokeWidth: 2, originX: 'center', originY: 'center', shadow: new fabric.Shadow({color: 'rgba(0,0,0,0.3)', blur: 4, offsetY: 2}) });
             const text = new fabric.Text(type === 'portero' ? '\uf4c2' : '\uf007', {
@@ -431,19 +454,51 @@ function setupCanvasEvents() {
         saveState();
     };
 
-    const colorSelect = document.getElementById('tool-color');
+    const colorInput = document.getElementById('tool-color');
+    const colorPicker = document.getElementById('tool-color-picker');
+    const colorBtn = document.getElementById('tool-color-btn');
+    const colorSwatch = document.getElementById('tool-color-swatch');
+    const colorMenu = document.getElementById('tool-color-menu');
     const toolPlayerBtn = document.getElementById('tool-player');
     const toolPorteroBtn = document.getElementById('tool-portero');
     
     const updateIconColors = () => {
-        const color = colorSelect.value;
-        colorSelect.style.color = color;
-        toolPlayerBtn.style.color = color;
-        toolPorteroBtn.style.color = color;
+        const color = colorInput ? colorInput.value : '#dc2626';
+        if (colorSwatch) colorSwatch.style.backgroundColor = color;
+        if (toolPlayerBtn) toolPlayerBtn.style.color = color;
+        if (toolPorteroBtn) toolPorteroBtn.style.color = color;
     };
     
-    const getColor = () => colorSelect.value;
-    colorSelect.addEventListener('change', updateIconColors);
+    const getColor = () => (colorInput ? colorInput.value : '#dc2626');
+    if (colorInput) {
+        colorInput.addEventListener('change', updateIconColors);
+    }
+    if (colorBtn && colorMenu) {
+        colorBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const willOpen = colorMenu.classList.contains('hidden');
+            colorMenu.classList.toggle('hidden', !willOpen);
+            colorBtn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+        });
+        colorMenu.querySelectorAll('.tool-color-opt').forEach(optBtn => {
+            optBtn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                const chosen = optBtn.getAttribute('data-color');
+                if (chosen && colorInput) {
+                    colorInput.value = chosen;
+                    updateIconColors();
+                }
+                colorMenu.classList.add('hidden');
+                colorBtn.setAttribute('aria-expanded', 'false');
+            });
+        });
+        document.addEventListener('click', (e) => {
+            if (colorPicker && !colorPicker.contains(e.target)) {
+                colorMenu.classList.add('hidden');
+                colorBtn.setAttribute('aria-expanded', 'false');
+            }
+        });
+    }
     // Set initial color
     updateIconColors();
 
@@ -453,6 +508,7 @@ function setupCanvasEvents() {
     document.getElementById('tool-cono').addEventListener('click', () => addEntity('#f97316', 'cono'));
     document.getElementById('tool-pica')?.addEventListener('click', () => addEntity('#facc15', 'pica'));
     document.getElementById('tool-miniporteria')?.addEventListener('click', () => addEntity('#ffffff', 'miniporteria'));
+    document.getElementById('tool-porteria')?.addEventListener('click', () => addEntity('#ffffff', 'porteria'));
 
     document.getElementById('tool-limpiar').addEventListener('click', async () => {
         if(await confirmarAccion('¿Limpiar toda la pizarra?')) {
@@ -585,7 +641,7 @@ function setupCanvasEvents() {
     canvas.on('mouse:down', (e) => {
         let now = new Date().getTime();
         // Check for double click manually or right click
-        if (e.target && (e.target.isPortero || e.target.isMiniPorteria || e.target.isPica)) {
+        if (e.target && (e.target.isPortero || e.target.isMiniPorteria || e.target.isPorteria || e.target.isPica)) {
             let isDblClick = (now - lastClickTime < 300) && (lastClickedTarget === e.target);
             // Right click (button 2) OR Double click
             if ((e.e && e.e.button === 2) || isDblClick) {

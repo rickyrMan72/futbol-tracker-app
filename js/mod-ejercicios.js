@@ -29,7 +29,7 @@ function obtenerSnapshotEjercicioModal() {
         descripcion: document.getElementById('input-descripcion').value || '',
         pizarraFondo: document.getElementById('pizarra-fondo').value || 'completo',
         pizarraState: canvas ? JSON.stringify(canvas.toJSON([
-            'id', 'isPlayer', 'isBall', 'isCone', 'isPortero', 'isPica', 'isMiniPorteria',
+            'id', 'isPlayer', 'isBall', 'isCone', 'isPortero', 'isPica', 'isMiniPorteria', 'isPorteria',
             'keyframes', 'isFieldLine', 'hasControls', 'hasBorders', 'lockScalingX', 'lockScalingY', 'lockRotation'
         ])) : null
     };
@@ -101,7 +101,7 @@ export function initEjercicios() {
             material: document.getElementById('input-material').value,
             descripcion: document.getElementById('input-descripcion').value,
             pizarraFondo: document.getElementById('pizarra-fondo').value,
-            pizarraState: canvas ? JSON.stringify(canvas.toJSON(['id', 'isPlayer', 'isBall', 'isCone', 'isPortero', 'isPica', 'isMiniPorteria', 'keyframes', 'isFieldLine', 'hasControls', 'hasBorders', 'lockScalingX', 'lockScalingY', 'lockRotation'])) : null,
+            pizarraState: canvas ? JSON.stringify(canvas.toJSON(['id', 'isPlayer', 'isBall', 'isCone', 'isPortero', 'isPica', 'isMiniPorteria', 'isPorteria', 'keyframes', 'isFieldLine', 'hasControls', 'hasBorders', 'lockScalingX', 'lockScalingY', 'lockRotation'])) : null,
             pizarraImage: canvas ? canvas.toDataURL({ format: 'png', quality: 0.8, multiplier: 0.5 }) : null
         };
         if (!data.nombre) return alert("Rellena el nombre");
@@ -210,11 +210,11 @@ export function initEjercicios() {
                                 }
 
                                 // Remove old legacy field groups
-                                if(o.type === 'group' && o.getObjects().length >= 5 && !o.isFieldLine && !o.isPlayer && !o.isBall && !o.isCone && !o.isPica && !o.isMiniPorteria) {
+                                if(o.type === 'group' && o.getObjects().length >= 5 && !o.isFieldLine && !o.isPlayer && !o.isBall && !o.isCone && !o.isPica && !o.isMiniPorteria && !o.isPorteria) {
                                     canvas.remove(o);
                                 }
-                                // Ensure players, balls, cones, picas, mini goals, and any grouping are not resizable or rotatable via handles
-                                if (o.isPlayer || o.isBall || o.isCone || o.isPica || o.isMiniPorteria || o.text === '⚽' || o.type === 'group') {
+                                // Ensure players, balls, cones, picas, goals, and any grouping are not resizable or rotatable via handles
+                                if (o.isPlayer || o.isBall || o.isCone || o.isPica || o.isMiniPorteria || o.isPorteria || o.text === '⚽' || o.type === 'group') {
                                     if (!o.isFieldLine) {
                                         o.set('hasControls', false);
                                         o.set('hasBorders', true);
