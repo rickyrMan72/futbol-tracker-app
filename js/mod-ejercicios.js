@@ -1,11 +1,39 @@
 import { ejerciciosApi } from './api/ejercicios.api.js';
 import { mostrarNotificacion, bindModal, confirmarAccion } from './ui.js';
 import { initCanvas, getCanvas, drawField, resizeCanvas, saveState, clearUndoStack, updateStepUI } from './components/pizarra.js';
+import { exportarEjercicioVideo } from './components/video-ejercicio.js';
 import { equipoIdActivo } from './mod-jugadores.js';
+import { todosLosEquipos } from './mod-equipos.js';
 
 export let todosLosEjercicios = [];
 let unsubEjercicios = null;
 const contenedor = document.getElementById('lista-ejercicios-container');
+
+function obtenerNombreEquipoActivo() {
+    return todosLosEquipos.find(eq => eq.id === equipoIdActivo)?.nombre || '';
+}
+
+function obtenerSnapshotEjercicioModal() {
+    const canvas = getCanvas();
+    return {
+        nombre: document.getElementById('input-nombre').value.trim() || 'Ejercicio sin título',
+        categoria: document.getElementById('input-categoria').value || 'Táctico',
+        modalidad: document.getElementById('input-modalidad').value || 'Ambos',
+        tiempoRep: parseFloat(document.getElementById('input-tiempo-rep').value) || 0,
+        repeticiones: parseInt(document.getElementById('input-reps').value, 10) || 1,
+        descanso: parseFloat(document.getElementById('input-descanso').value) || 0,
+        duracion: parseInt(document.getElementById('input-duracion').value, 10) || 0,
+        intensidad: document.getElementById('input-intensidad').value || '',
+        jugadores: document.getElementById('input-jugadores').value || '',
+        material: document.getElementById('input-material').value || '',
+        descripcion: document.getElementById('input-descripcion').value || '',
+        pizarraFondo: document.getElementById('pizarra-fondo').value || 'completo',
+        pizarraState: canvas ? JSON.stringify(canvas.toJSON([
+            'id', 'isPlayer', 'isBall', 'isCone', 'isPortero', 'isPica', 'isMiniPorteria',
+            'keyframes', 'isFieldLine', 'hasControls', 'hasBorders', 'lockScalingX', 'lockScalingY', 'lockRotation'
+        ])) : null
+    };
+}
 
 function cargarEjercicios() {
     if (unsubEjercicios) unsubEjercicios();
@@ -105,6 +133,20 @@ export function initEjercicios() {
         }
     });
 
+    const btnExportVideoModal = document.getElementById('btn-export-video-modal');
+    if (btnExportVideoModal) {
+        btnExportVideoModal.addEventListener('click', async () => {
+            btnExportVideoModal.disabled = true;
+            try {
+                await exportarEjercicioVideo(obtenerSnapshotEjercicioModal(), {
+                    equipoNombre: obtenerNombreEquipoActivo()
+                });
+            } finally {
+                btnExportVideoModal.disabled = false;
+            }
+        });
+    }
+
     // Event Delegation para Botones de la lista
     contenedor.addEventListener('click', async (e) => {
         const btnDel = e.target.closest('.btn-del');
@@ -193,6 +235,20 @@ export function initEjercicios() {
             }
             return;
         }
+
+        const btnExportVideo = e.target.closest('.btn-export-video');
+        if (btnExportVideo) {
+            e.preventDefault();
+            e.stopPropagation();
+            const id = btnExportVideo.getAttribute('data-id');
+            const ej = todosLosEjercicios.find(x => x.id === id);
+            if (ej) {
+                await exportarEjercicioVideo(ej, {
+                    equipoNombre: obtenerNombreEquipoActivo()
+                });
+            }
+            return;
+        }
     });
 }
 
@@ -249,9 +305,14 @@ function renderizar() {
                 </div>
                 ${ej.material ? `<p class="text-[11px] font-medium text-amber-700 bg-amber-50 px-2 py-1 rounded border border-amber-100 mb-2 truncate"><i class="fa-solid fa-bullseye mr-1"></i>${ej.material}</p>` : ''}
                 <p class="text-sm text-slate-500 line-clamp-3 mb-4 flex-1 whitespace-pre-wrap">${ej.descripcion}</p>
-                <button class="require-editor btn-edit w-full py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded-lg text-sm font-medium transition-colors" data-id="${ej.id}">
-                    <i class="fa-solid fa-pen-to-square mr-1"></i> Editar Ejercicio
-                </button>
+                <div class="flex items-center gap-2 mt-auto">
+                    <button type="button" class="btn-export-video flex-1 py-2 px-3 bg-slate-800 hover:bg-slate-900 text-white rounded-lg text-sm font-medium transition-colors flex items-center justify-center gap-1.5" data-id="${ej.id}" title="Exportar ejercicio en vídeo ligero para compartir">
+                        <i class="fa-solid fa-video"></i> Vídeo
+                    </button>
+                    <button class="require-editor btn-edit flex-1 py-2 px-3 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded-lg text-sm font-medium transition-colors" data-id="${ej.id}">
+                        <i class="fa-solid fa-pen-to-square mr-1"></i> Editar
+                    </button>
+                </div>
             </div>
         `;
         contenedor.appendChild(card);

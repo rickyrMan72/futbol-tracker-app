@@ -57,7 +57,7 @@ export function saveState() {
     });
     
     const state = JSON.stringify(canvas.toJSON([
-        'id', 'isPlayer', 'isBall', 'isCone', 'isPortero', 'keyframes', 'isFieldLine', 
+        'id', 'isPlayer', 'isBall', 'isCone', 'isPortero', 'isPica', 'isMiniPorteria', 'keyframes', 'isFieldLine', 
         'hasControls', 'hasBorders', 'lockScalingX', 'lockScalingY', 'lockRotation'
     ]));
     
@@ -93,7 +93,7 @@ export function undo() {
 }
 
 
-const canvasDims = {
+export const canvasDims = {
     'completo': { w: 600, h: 400 },
     'completo-f7': { w: 800, h: 600 },
     'medio': { w: 500, h: 450 },
@@ -107,12 +107,11 @@ export function getCanvas() {
     return canvas;
 }
 
-export function drawField(type) {
-    if (!canvas) return;
-    if (fieldLinesGroup) canvas.remove(fieldLinesGroup);
-    canvas.getObjects().forEach(o => {
-        if (o.type === 'group' && o.getObjects().length >= 5) {
-            canvas.remove(o);
+export function drawFieldOnCanvas(targetCanvas, type) {
+    if (!targetCanvas) return null;
+    targetCanvas.getObjects().forEach(o => {
+        if (o.isFieldLine || (o.type === 'group' && o.getObjects().length >= 5 && !o.isPlayer && !o.isBall && !o.isCone && !o.isPica && !o.isMiniPorteria)) {
+            targetCanvas.remove(o);
         }
     });
 
@@ -231,12 +230,47 @@ export function drawField(type) {
         elements.push(line(l0, t0+h*2/3, l0+w, t0+h*2/3));
     }
 
-    fieldLinesGroup = new fabric.Group(elements, {
+    const group = new fabric.Group(elements, {
         selectable: false, evented: false, excludeFromExport: true,
         isFieldLine: true
     });
-    canvas.add(fieldLinesGroup);
-    canvas.sendToBack(fieldLinesGroup);
+    targetCanvas.add(group);
+    targetCanvas.sendToBack(group);
+    return group;
+}
+
+export function drawField(type) {
+    if (!canvas) return;
+    if (fieldLinesGroup) canvas.remove(fieldLinesGroup);
+    fieldLinesGroup = drawFieldOnCanvas(canvas, type);
+}
+
+export function getPosForStep(obj, step) {
+    if (!obj.keyframes) return { x: obj.left, y: obj.top };
+    if (obj.keyframes[step]) return obj.keyframes[step];
+
+    let bestBefore = -1;
+    let posBefore = null;
+    for (let s in obj.keyframes) {
+        let sNum = parseInt(s);
+        if (sNum <= step && sNum > bestBefore) {
+            bestBefore = sNum;
+            posBefore = obj.keyframes[s];
+        }
+    }
+    if (posBefore) return posBefore;
+
+    let bestAfter = Infinity;
+    let posAfter = null;
+    for (let s in obj.keyframes) {
+        let sNum = parseInt(s);
+        if (sNum > step && sNum < bestAfter) {
+            bestAfter = sNum;
+            posAfter = obj.keyframes[s];
+        }
+    }
+    if (posAfter) return posAfter;
+    return { x: obj.left, y: obj.top };
 }
 
 export function resizeCanvas() {
@@ -318,18 +352,65 @@ function setupCanvasEvents() {
     });
 
     const addEntity = (color, type, isBall = false) => {
+        const zoom = canvas.getZoom() || 1;
+        const centerX = canvas.getWidth() / (2 * zoom);
+        const centerY = canvas.getHeight() / (2 * zoom);
         let group;
         if (isBall) {
             const text = new fabric.Text('⚽', { fontSize: 20, originX: 'center', originY: 'center' });
             group = new fabric.Group([text], {
-                left: canvas.width / 2, top: canvas.height / 2, originX: 'center', originY: 'center', hasControls: false, transparentCorners: false,
+                left: centerX, top: centerY, originX: 'center', originY: 'center', hasControls: false, transparentCorners: false,
                 isBall: true
             });
         } else if (type === 'cono') {
             const path = new fabric.Path('M 0 20 L 10 0 L 20 20 Z', { fill: color, stroke: '#ea580c', strokeWidth: 1, originX: 'center', originY: 'center', shadow: new fabric.Shadow({color: 'rgba(0,0,0,0.3)', blur: 4, offsetY: 2}) });
             group = new fabric.Group([path], {
-                left: canvas.width / 2, top: canvas.height / 2, originX: 'center', originY: 'center', hasControls: false, transparentCorners: false,
+                left: centerX, top: centerY, originX: 'center', originY: 'center', hasControls: false, transparentCorners: false,
                 isCone: true
+            });
+        } else if (type === 'pica') {
+            const base = new fabric.Circle({
+                left: 0, top: 10, radius: 5, fill: '#1e293b', stroke: '#0f172a', strokeWidth: 1,
+                originX: 'center', originY: 'center',
+                shadow: new fabric.Shadow({ color: 'rgba(0,0,0,0.35)', blur: 4, offsetY: 2 })
+            });
+            const pole = new fabric.Rect({
+                left: 0, top: -2, width: 4.5, height: 24, rx: 2, ry: 2,
+                fill: '#facc15', stroke: '#ca8a04', strokeWidth: 1,
+                originX: 'center', originY: 'center',
+                shadow: new fabric.Shadow({ color: 'rgba(0,0,0,0.28)', blur: 3, offsetY: 1 })
+            });
+            const band = new fabric.Rect({
+                left: 0, top: -8, width: 4.5, height: 4.5,
+                fill: '#ffffff', stroke: '#ca8a04', strokeWidth: 0.5,
+                originX: 'center', originY: 'center'
+            });
+            group = new fabric.Group([base, pole, band], {
+                left: centerX, top: centerY, originX: 'center', originY: 'center', hasControls: false, transparentCorners: false,
+                isPica: true
+            });
+        } else if (type === 'miniporteria') {
+            const netBg = new fabric.Rect({
+                left: 0, top: 0, width: 32, height: 13,
+                fill: 'rgba(255, 255, 255, 0.24)', stroke: 'rgba(255, 255, 255, 0.5)', strokeWidth: 1,
+                originX: 'center', originY: 'center'
+            });
+            const netMesh = new fabric.Path(
+                'M -10 -6 L -10 6 M -3 -6 L -3 6 M 3 -6 L 3 6 M 10 -6 L 10 6 M -16 0 L 16 0',
+                {
+                    fill: 'transparent', stroke: 'rgba(255, 255, 255, 0.55)', strokeWidth: 0.9,
+                    originX: 'center', originY: 'center'
+                }
+            );
+            const frame = new fabric.Path('M -16 6.5 L -16 -6.5 L 16 -6.5 L 16 6.5', {
+                fill: 'transparent', stroke: '#ffffff', strokeWidth: 3.2,
+                strokeLineCap: 'round', strokeLineJoin: 'round',
+                originX: 'center', originY: 'center',
+                shadow: new fabric.Shadow({ color: 'rgba(15,23,42,0.45)', blur: 4, offsetY: 2 })
+            });
+            group = new fabric.Group([netBg, netMesh, frame], {
+                left: centerX, top: centerY, originX: 'center', originY: 'center', hasControls: false, transparentCorners: false,
+                isMiniPorteria: true
             });
         } else {
             const circle = new fabric.Circle({ radius: 12, fill: color, stroke: '#ffffff', strokeWidth: 2, originX: 'center', originY: 'center', shadow: new fabric.Shadow({color: 'rgba(0,0,0,0.3)', blur: 4, offsetY: 2}) });
@@ -337,7 +418,7 @@ function setupCanvasEvents() {
                 fontFamily: '"Font Awesome 6 Free", "Font Awesome 6 Brands"', fontWeight: 900, fontSize: 13, fill: type === 'portero' ? '#fff' : (color === '#f8fafc' ? '#1e293b' : '#ffffff'), originX: 'center', originY: 'center'
             });
             group = new fabric.Group([circle, text], {
-                left: canvas.width / 2, top: canvas.height / 2, originX: 'center', originY: 'center', hasControls: false, transparentCorners: false,
+                left: centerX, top: centerY, originX: 'center', originY: 'center', hasControls: false, transparentCorners: false,
                 isPlayer: true,
                 isPortero: type === 'portero'
             });
@@ -370,6 +451,8 @@ function setupCanvasEvents() {
     toolPorteroBtn.addEventListener('click', () => addEntity(getColor(), 'portero'));
     document.getElementById('tool-balon').addEventListener('click', () => addEntity(null, null, true));
     document.getElementById('tool-cono').addEventListener('click', () => addEntity('#f97316', 'cono'));
+    document.getElementById('tool-pica')?.addEventListener('click', () => addEntity('#facc15', 'pica'));
+    document.getElementById('tool-miniporteria')?.addEventListener('click', () => addEntity('#ffffff', 'miniporteria'));
 
     document.getElementById('tool-limpiar').addEventListener('click', async () => {
         if(await confirmarAccion('¿Limpiar toda la pizarra?')) {
@@ -430,33 +513,7 @@ function setupCanvasEvents() {
         });
     }
     
-    function getPosForStep(obj, step) {
-        if (!obj.keyframes) return { x: obj.left, y: obj.top }; 
-        if (obj.keyframes[step]) return obj.keyframes[step];
-        
-        let bestBefore = -1;
-        let posBefore = null;
-        for (let s in obj.keyframes) {
-            let sNum = parseInt(s);
-            if (sNum <= step && sNum > bestBefore) {
-                bestBefore = sNum;
-                posBefore = obj.keyframes[s];
-            }
-        }
-        if (posBefore) return posBefore;
-        
-        let bestAfter = Infinity;
-        let posAfter = null;
-        for (let s in obj.keyframes) {
-            let sNum = parseInt(s);
-            if (sNum > step && sNum < bestAfter) {
-                bestAfter = sNum;
-                posAfter = obj.keyframes[s];
-            }
-        }
-        if (posAfter) return posAfter;
-        return { x: obj.left, y: obj.top };
-    }
+
 
     function applyStep(step) {
         let objs = canvas.getObjects();
@@ -528,12 +585,13 @@ function setupCanvasEvents() {
     canvas.on('mouse:down', (e) => {
         let now = new Date().getTime();
         // Check for double click manually or right click
-        if (e.target && e.target.isPortero) {
+        if (e.target && (e.target.isPortero || e.target.isMiniPorteria || e.target.isPica)) {
             let isDblClick = (now - lastClickTime < 300) && (lastClickedTarget === e.target);
             // Right click (button 2) OR Double click
-            if (e.e && e.e.button === 2 || isDblClick) {
+            if ((e.e && e.e.button === 2) || isDblClick) {
                 let currentAngle = e.target.angle || 0;
-                e.target.set('angle', currentAngle + 90);
+                const stepAngle = e.target.isPortero ? 90 : 45;
+                e.target.set('angle', (currentAngle + stepAngle) % 360);
                 canvas.renderAll();
                 saveState();
                 // Reset to avoid tripple clicks causing multiple rotations
