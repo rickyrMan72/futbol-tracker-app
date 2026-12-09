@@ -6,7 +6,9 @@ const VIDEO_H = 720;
 const PITCH_AREA_H = 540; // 75% superior para la pizarra animada
 const INFO_AREA_H = 180;  // 25% inferior para los datos del ejercicio
 const FPS = 24;
-const VIDEO_BITRATE = 650_000; // ~650 kbps -> vídeos ligeros (< 1 MB)
+const VIDEO_BITRATE = 520_000; // ~520 kbps -> vídeos ligeros (~450-850 KB)
+const COVER_DURATION_MS = 5500; // 5.5s de portada inicial para leer con calma
+const COVER_FADE_MS = 350;
 
 function escapeHtml(text) {
     return String(text || '')
@@ -76,7 +78,7 @@ function truncateText(ctx, text, maxWidth) {
     return out.trimEnd() + '…';
 }
 
-function wrapTextLines(ctx, text, maxWidth, maxLines) {
+function wrapAllTextLines(ctx, text, maxWidth) {
     const raw = String(text || '').trim();
     if (!raw) return ['Sin descripción adicional.'];
 
@@ -86,7 +88,7 @@ function wrapTextLines(ctx, text, maxWidth, maxLines) {
     for (let pIdx = 0; pIdx < paragraphs.length; pIdx++) {
         const para = paragraphs[pIdx].trim();
         if (!para) {
-            if (lines.length > 0 && lines.length < maxLines) lines.push('');
+            if (lines.length > 0) lines.push('');
             continue;
         }
         const words = para.split(/\s+/);
@@ -103,82 +105,172 @@ function wrapTextLines(ctx, text, maxWidth, maxLines) {
             } else {
                 if (current) lines.push(current);
                 current = word;
-                if (lines.length >= maxLines) break;
             }
         }
-
-        if (lines.length >= maxLines) {
-            const hasMoreText = pIdx < paragraphs.length - 1 || current.length > 0;
-            if (hasMoreText && lines.length > 0) {
-                lines[maxLines - 1] = truncateText(ctx, lines[maxLines - 1].replace(/…$/, '') + '…', maxWidth);
-            }
-            return lines.slice(0, maxLines);
-        }
-
         if (current) lines.push(current);
-        if (lines.length >= maxLines) {
-            if (pIdx < paragraphs.length - 1) {
-                lines[maxLines - 1] = truncateText(ctx, lines[maxLines - 1] + '…', maxWidth);
-            }
-            return lines.slice(0, maxLines);
+    }
+
+    return lines.length > 0 ? lines : ['Sin descripción adicional.'];
+}
+
+function wrapTextLinesMax(ctx, text, maxWidth, maxLines) {
+    const allLines = wrapAllTextLines(ctx, text, maxWidth);
+    if (allLines.length <= maxLines) return allLines;
+    const sliced = allLines.slice(0, maxLines);
+    sliced[maxLines - 1] = truncateText(ctx, sliced[maxLines - 1].replace(/…$/, '') + '…', maxWidth);
+    return sliced;
+}
+
+function computeScrollLayout(ctx, ejercicio) {
+    const padL = 26;
+    const padR = 26;
+    const contentW = VIDEO_W - padL - padR;
+    const hasMaterial = Boolean(ejercicio.material && String(ejercicio.material).trim());
+    const descTop = hasMaterial ? (PITCH_AREA_H + 89) : (PITCH_AREA_H + 69);
+    const descBottom = VIDEO_H - 12;
+    const viewportH = Math.max(38, descBottom - descTop);
+    const lineH = 20;
+
+    ctx.font = '400 14px system-ui, -apple-system, sans-serif';
+    const hasScrollTrack = true;
+    const textW = contentW - (hasScrollTrack ? 14 : 0);
+    const lines = wrapAllTextLines(ctx, ejercicio.descripcion, textW);
+    const totalH = lines.length * lineH;
+    const maxScroll = Math.max(0, totalH - viewportH);
+
+    return {
+        padL,
+        padR,
+        contentW,
+        textW,
+        hasMaterial,
+        descTop,
+        descBottom,
+        viewportH,
+        lineH,
+        lines,
+        totalH,
+        maxScroll
+    };
+}
+
+function buildTimeline(maxSteps, maxScroll, lineH) {
+    // Calcular duración base de la fase táctica (75/25)
+    let tacticalPhases = [];
+    let baseTacticalMs = 0;
+
+    if (maxSteps <= 1) {
+        baseTacticalMs = 3500;
+        tacticalPhases.push({ duration: baseTacticalMs, fromStep: 1, toStep: 1, activeStep: 1 });
+    } else {
+        tacticalPhases.push({ duration: 900, fromStep: 1, toStep: 1, activeStep: 1 });
+        baseTacticalMs += 900;
+
+        for (let s = 2; s <= maxSteps; s++) {
+            tacticalPhases.push({ duration: 1050, fromStep: s - 1, toStep: s, activeStep: s });
+            baseTacticalMs += 1050;
+
+            const holdMs = s === maxSteps ? 1300 : 400;
+            tacticalPhases.push({ duration: holdMs, fromStep: s, toStep: s, activeStep: s });
+            baseTacticalMs += holdMs;
         }
     }
 
-    return lines.length > 0 ? lines.slice(0, maxLines) : ['Sin descripción adicional.'];
-}
+    // Si la descripción es larga, ampliar suavemente el tiempo para que el scroll sea cómodo de leer
+    let targetTacticalMs = baseTacticalMs;
+    if (maxScroll > 0) {
+        const extraLines = Math.ceil(maxScroll / lineH);
+        const minReadMs = Math.min(13500, 2600 + extraLines * 1150);
+        targetTacticalMs = Math.max(baseTacticalMs, minReadMs);
+    }
 
-function buildTimeline(maxSteps) {
-    if (maxSteps <= 1) {
-        return {
-            totalDuration: 3200,
-            phases: [
-                { start: 0, end: 3200, fromStep: 1, toStep: 1, activeStep: 1 }
-            ]
-        };
+    const scale = targetTacticalMs / Math.max(1, baseTacticalMs);
+    if (scale > 1.02) {
+        tacticalPhases = tacticalPhases.map(p => ({
+            ...p,
+            duration: Math.round(p.duration * scale)
+        }));
     }
 
     const phases = [];
-    let cursor = 0;
-
-    // Pausa inicial en Paso 1
-    phases.push({ start: cursor, end: cursor + 850, fromStep: 1, toStep: 1, activeStep: 1 });
-    cursor += 850;
-
-    for (let s = 2; s <= maxSteps; s++) {
-        // Transición suave entre pasos
-        phases.push({ start: cursor, end: cursor + 1050, fromStep: s - 1, toStep: s, activeStep: s });
-        cursor += 1050;
-
-        // Pausa en el paso alcanzado (más larga al final)
-        const holdMs = s === maxSteps ? 1250 : 350;
-        phases.push({ start: cursor, end: cursor + holdMs, fromStep: s, toStep: s, activeStep: s });
-        cursor += holdMs;
+    let cursor = COVER_DURATION_MS;
+    for (const p of tacticalPhases) {
+        phases.push({
+            start: cursor,
+            end: cursor + p.duration,
+            fromStep: p.fromStep,
+            toStep: p.toStep,
+            activeStep: p.activeStep
+        });
+        cursor += p.duration;
     }
 
-    return { totalDuration: cursor, phases };
+    return {
+        coverDuration: COVER_DURATION_MS,
+        tacticalStart: COVER_DURATION_MS,
+        tacticalDuration: cursor - COVER_DURATION_MS,
+        totalDuration: cursor,
+        phases
+    };
 }
 
 function sampleTimeline(timeline, elapsed) {
     const clamped = Math.max(0, Math.min(elapsed, timeline.totalDuration));
+
+    if (clamped < timeline.coverDuration) {
+        const coverProgress = clamped / Math.max(1, timeline.coverDuration);
+        const fadeStart = timeline.coverDuration - COVER_FADE_MS;
+        const transitionT = clamped > fadeStart
+            ? (clamped - fadeStart) / Math.max(1, COVER_FADE_MS)
+            : 0;
+
+        return {
+            inCover: true,
+            coverProgress,
+            transitionT: Math.max(0, Math.min(1, transitionT)),
+            remainingSec: Math.max(1, Math.ceil((timeline.coverDuration - clamped) / 1000)),
+            fromStep: 1,
+            toStep: 1,
+            activeStep: 1,
+            t: 0,
+            tacticalProgress: 0,
+            globalProgress: clamped / Math.max(1, timeline.totalDuration)
+        };
+    }
+
+    const tacticalElapsed = clamped - timeline.tacticalStart;
+    const tacticalProgress = Math.max(0, Math.min(1, tacticalElapsed / Math.max(1, timeline.tacticalDuration)));
+
     for (const p of timeline.phases) {
         if (clamped <= p.end) {
             const span = Math.max(1, p.end - p.start);
             const rawT = (clamped - p.start) / span;
             return {
+                inCover: false,
+                coverProgress: 1,
+                transitionT: 1,
+                remainingSec: 0,
                 fromStep: p.fromStep,
                 toStep: p.toStep,
                 activeStep: p.activeStep,
                 t: p.fromStep === p.toStep ? 0 : easeInOutCubic(rawT),
+                tacticalProgress,
                 globalProgress: clamped / Math.max(1, timeline.totalDuration)
             };
         }
     }
+
     const last = timeline.phases[timeline.phases.length - 1];
     return {
+        inCover: false,
+        coverProgress: 1,
+        transitionT: 1,
+        remainingSec: 0,
         fromStep: last.toStep,
         toStep: last.toStep,
         activeStep: last.activeStep,
         t: 0,
+        tacticalProgress: 1,
         globalProgress: 1
     };
 }
@@ -201,7 +293,7 @@ function createProgressOverlay(titulo) {
                 <div data-video-bar class="h-full bg-emerald-500 transition-all duration-100" style="width: 0%"></div>
             </div>
             <div class="flex items-center justify-between text-xs text-slate-600 mb-4">
-                <span data-video-status>Preparando pizarra...</span>
+                <span data-video-status>Preparando portada y pizarra...</span>
                 <span data-video-pct class="font-bold text-emerald-700 tabular-nums">0%</span>
             </div>
             <div class="flex justify-end">
@@ -234,7 +326,203 @@ function createProgressOverlay(titulo) {
     };
 }
 
-function drawFooterPanel(ctx, ejercicio, equipoNombre) {
+function drawCoverFrame(ctx, ejercicio, equipoNombre, coverProgress, remainingSec) {
+    // Fondo general limpio
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillRect(0, 0, VIDEO_W, VIDEO_H);
+
+    // Cabecera táctica superior
+    const headerH = 132;
+    const grad = ctx.createLinearGradient(0, 0, VIDEO_W, headerH);
+    grad.addColorStop(0, '#064e3b');
+    grad.addColorStop(1, '#059669');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, VIDEO_W, headerH);
+
+    const padX = 42;
+    const cat = ejercicio.categoria || 'Táctico';
+    const catColor = cat === 'Táctico' ? '#2563eb' : (cat === 'Físico' ? '#10b981' : '#d97706');
+
+    // Badges arriba a la derecha
+    ctx.font = '700 13px system-ui, -apple-system, sans-serif';
+    const catW = ctx.measureText(cat).width + 22;
+    const catX = VIDEO_W - padX - catW;
+    const badgeY = 28;
+
+    drawRoundedRect(ctx, catX, badgeY, catW, 26, 7);
+    ctx.fillStyle = catColor;
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(cat, catX + 11, badgeY + 13);
+
+    let rightBoundary = catX - 10;
+    if (equipoNombre) {
+        ctx.font = '600 13px system-ui, -apple-system, sans-serif';
+        const teamText = truncateText(ctx, equipoNombre, 220);
+        const teamW = ctx.measureText(teamText).width + 20;
+        const teamX = rightBoundary - teamW;
+        drawRoundedRect(ctx, teamX, badgeY, teamW, 26, 7);
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+
+        ctx.fillStyle = '#f8fafc';
+        ctx.fillText(teamText, teamX + 10, badgeY + 13);
+        rightBoundary = teamX - 16;
+    }
+
+    // Eyebrow + Título
+    ctx.font = '700 12px system-ui, -apple-system, sans-serif';
+    ctx.fillStyle = '#a7f3d0';
+    ctx.fillText('FICHA DEL EJERCICIO', padX, 34);
+
+    ctx.font = '700 28px system-ui, -apple-system, sans-serif';
+    ctx.fillStyle = '#ffffff';
+    const titleMaxW = Math.max(240, rightBoundary - padX);
+    const titleLines = wrapTextLinesMax(ctx, ejercicio.nombre || 'Ejercicio sin título', titleMaxW, 2);
+    titleLines.forEach((line, idx) => {
+        ctx.fillText(line, padX, 70 + idx * 33);
+    });
+
+    // Tarjetas de métricas técnicas
+    const metrics = [];
+    if (ejercicio.modalidad) metrics.push({ label: 'MODALIDAD', value: ejercicio.modalidad === 'Ambos' ? 'F11 / F7' : ejercicio.modalidad });
+    if (ejercicio.duracion) metrics.push({ label: 'DURACIÓN', value: `${ejercicio.duracion} min` });
+    if (ejercicio.repeticiones && ejercicio.tiempoRep) {
+        const desc = ejercicio.descanso ? ` · ${ejercicio.descanso}' desc` : '';
+        metrics.push({ label: 'SERIES / REPS', value: `${ejercicio.repeticiones}×${ejercicio.tiempoRep}'${desc}` });
+    }
+    if (ejercicio.intensidad) metrics.push({ label: 'INTENSIDAD', value: ejercicio.intensidad });
+    if (ejercicio.jugadores) metrics.push({ label: 'JUGADORES', value: ejercicio.jugadores });
+
+    let cursorY = headerH + 20;
+    const innerW = VIDEO_W - padX * 2;
+
+    if (metrics.length > 0) {
+        const gap = 12;
+        const cardW = (innerW - gap * (metrics.length - 1)) / metrics.length;
+        const cardH = 58;
+
+        metrics.forEach((m, idx) => {
+            const cx = padX + idx * (cardW + gap);
+            drawRoundedRect(ctx, cx, cursorY, cardW, cardH, 10);
+            ctx.fillStyle = '#ffffff';
+            ctx.fill();
+            ctx.strokeStyle = '#e2e8f0';
+            ctx.lineWidth = 1;
+            ctx.stroke();
+
+            ctx.font = '700 10.5px system-ui, -apple-system, sans-serif';
+            ctx.fillStyle = '#64748b';
+            ctx.fillText(truncateText(ctx, m.label, cardW - 20), cx + 12, cursorY + 19);
+
+            ctx.font = '700 15px system-ui, -apple-system, sans-serif';
+            ctx.fillStyle = '#0f172a';
+            ctx.fillText(truncateText(ctx, m.value, cardW - 20), cx + 12, cursorY + 41);
+        });
+        cursorY += cardH + 14;
+    }
+
+    // Material (si existe)
+    if (ejercicio.material && String(ejercicio.material).trim()) {
+        const matH = 38;
+        drawRoundedRect(ctx, padX, cursorY, innerW, matH, 9);
+        ctx.fillStyle = '#fffbeb';
+        ctx.fill();
+        ctx.strokeStyle = '#fde68a';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+
+        ctx.font = '700 13px system-ui, -apple-system, sans-serif';
+        ctx.fillStyle = '#b45309';
+        const matStr = truncateText(ctx, `Material: ${String(ejercicio.material).trim()}`, innerW - 28);
+        ctx.fillText(matStr, padX + 14, cursorY + matH / 2);
+        cursorY += matH + 14;
+    }
+
+    // Tarjeta amplia de descripción completa
+    const footerReserved = 48;
+    const descCardH = VIDEO_H - footerReserved - cursorY;
+    drawRoundedRect(ctx, padX, cursorY, innerW, descCardH, 12);
+    ctx.fillStyle = '#ffffff';
+    ctx.fill();
+    ctx.strokeStyle = '#e2e8f0';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+
+    ctx.font = '700 11.5px system-ui, -apple-system, sans-serif';
+    ctx.fillStyle = '#059669';
+    ctx.fillText('DESCRIPCIÓN Y REGLAS DEL EJERCICIO', padX + 20, cursorY + 24);
+
+    ctx.fillStyle = '#e2e8f0';
+    ctx.fillRect(padX + 20, cursorY + 38, innerW - 40, 1);
+
+    const textAreaTop = cursorY + 56;
+    const textAreaH = Math.max(60, cursorY + descCardH - 18 - textAreaTop);
+    const textMaxW = innerW - 40;
+
+    // Auto-escalar tipografía de la descripción para mostrar lo máximo posible en la portada
+    const sizes = [
+        { fontSize: 17, lineH: 25 },
+        { fontSize: 15.5, lineH: 22 },
+        { fontSize: 14, lineH: 20 },
+        { fontSize: 12.5, lineH: 18 }
+    ];
+
+    let chosen = sizes[sizes.length - 1];
+    let chosenLines = [];
+    for (const cfg of sizes) {
+        ctx.font = `400 ${cfg.fontSize}px system-ui, -apple-system, sans-serif`;
+        const all = wrapAllTextLines(ctx, ejercicio.descripcion, textMaxW);
+        const maxFit = Math.max(1, Math.floor(textAreaH / cfg.lineH));
+        if (all.length <= maxFit) {
+            chosen = cfg;
+            chosenLines = all;
+            break;
+        }
+        chosen = cfg;
+        chosenLines = all;
+    }
+
+    const maxLinesFit = Math.max(1, Math.floor(textAreaH / chosen.lineH));
+    ctx.font = `400 ${chosen.fontSize}px system-ui, -apple-system, sans-serif`;
+    ctx.fillStyle = '#1e293b';
+
+    const displayLines = chosenLines.length > maxLinesFit
+        ? wrapTextLinesMax(ctx, ejercicio.descripcion, textMaxW, maxLinesFit)
+        : chosenLines;
+
+    displayLines.forEach((line, idx) => {
+        ctx.fillText(line, padX + 20, textAreaTop + idx * chosen.lineH);
+    });
+
+    if (chosenLines.length > maxLinesFit) {
+        ctx.font = '600 11.5px system-ui, -apple-system, sans-serif';
+        ctx.fillStyle = '#059669';
+        ctx.fillText('El texto completo hará scroll durante la animación →', padX + 20, cursorY + descCardH - 14);
+    }
+
+    // Pie de portada con cuenta atrás y barra de avance
+    ctx.font = '600 12.5px system-ui, -apple-system, sans-serif';
+    ctx.fillStyle = '#64748b';
+    ctx.fillText('Portada de lectura · Pizarra táctica a continuación', padX, VIDEO_H - 22);
+
+    const countText = `Iniciando en ${remainingSec}s`;
+    ctx.font = '700 12.5px system-ui, -apple-system, sans-serif';
+    const countW = ctx.measureText(countText).width;
+    ctx.fillStyle = '#059669';
+    ctx.fillText(countText, VIDEO_W - padX - countW, VIDEO_H - 22);
+
+    ctx.fillStyle = '#e2e8f0';
+    ctx.fillRect(0, VIDEO_H - 5, VIDEO_W, 5);
+    ctx.fillStyle = '#10b981';
+    ctx.fillRect(0, VIDEO_H - 5, Math.round(VIDEO_W * coverProgress), 5);
+}
+
+function drawFooterPanel(ctx, ejercicio, equipoNombre, scrollLayout, tacticalProgress) {
     // Fondo blanco limpio para el 25% inferior
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(0, PITCH_AREA_H, VIDEO_W, INFO_AREA_H);
@@ -246,34 +534,32 @@ function drawFooterPanel(ctx, ejercicio, equipoNombre) {
     ctx.fillStyle = '#cbd5e1';
     ctx.fillRect(0, PITCH_AREA_H, VIDEO_W, 1.5);
 
-    const padL = 26;
-    const padR = 26;
-    const contentW = VIDEO_W - padL - padR;
+    const { padL, contentW, textW, hasMaterial, descTop, viewportH, lineH, lines, totalH, maxScroll } = scrollLayout;
 
-    // Fila 1: Badges a la derecha (Equipo + Categoría) y Título a la izquierda
+    // Fila 1 fija: Título + Equipo + Categoría
     const cat = ejercicio.categoria || 'Táctico';
     const catColor = cat === 'Táctico' ? '#2563eb' : (cat === 'Físico' ? '#059669' : '#d97706');
 
-    ctx.font = '700 12px system-ui, -apple-system, sans-serif';
-    const catW = ctx.measureText(cat).width + 20;
-    const catX = VIDEO_W - padR - catW;
-    const badgeY = PITCH_AREA_H + 17;
+    ctx.font = '700 11.5px system-ui, -apple-system, sans-serif';
+    const catW = ctx.measureText(cat).width + 18;
+    const catX = VIDEO_W - scrollLayout.padR - catW;
+    const badgeY = PITCH_AREA_H + 12;
 
-    drawRoundedRect(ctx, catX, badgeY, catW, 24, 6);
+    drawRoundedRect(ctx, catX, badgeY, catW, 22, 6);
     ctx.fillStyle = catColor;
     ctx.fill();
 
     ctx.fillStyle = '#ffffff';
     ctx.textBaseline = 'middle';
-    ctx.fillText(cat, catX + 10, badgeY + 12);
+    ctx.fillText(cat, catX + 9, badgeY + 11);
 
-    let rightBoundary = catX - 10;
+    let rightBoundary = catX - 8;
     if (equipoNombre) {
-        ctx.font = '600 12px system-ui, -apple-system, sans-serif';
-        const teamLabel = truncateText(ctx, equipoNombre, 190);
-        const teamW = ctx.measureText(teamLabel).width + 18;
+        ctx.font = '600 11.5px system-ui, -apple-system, sans-serif';
+        const teamLabel = truncateText(ctx, equipoNombre, 180);
+        const teamW = ctx.measureText(teamLabel).width + 16;
         const teamX = rightBoundary - teamW;
-        drawRoundedRect(ctx, teamX, badgeY, teamW, 24, 6);
+        drawRoundedRect(ctx, teamX, badgeY, teamW, 22, 6);
         ctx.fillStyle = '#f1f5f9';
         ctx.fill();
         ctx.strokeStyle = '#cbd5e1';
@@ -281,17 +567,17 @@ function drawFooterPanel(ctx, ejercicio, equipoNombre) {
         ctx.stroke();
 
         ctx.fillStyle = '#475569';
-        ctx.fillText(teamLabel, teamX + 9, badgeY + 12);
+        ctx.fillText(teamLabel, teamX + 8, badgeY + 11);
         rightBoundary = teamX - 12;
     }
 
-    ctx.font = '700 20px system-ui, -apple-system, sans-serif';
+    ctx.font = '700 19px system-ui, -apple-system, sans-serif';
     ctx.fillStyle = '#0f172a';
     const titleMaxW = Math.max(160, rightBoundary - padL);
     const titleText = truncateText(ctx, ejercicio.nombre || 'Ejercicio sin título', titleMaxW);
-    ctx.fillText(titleText, padL, badgeY + 13);
+    ctx.fillText(titleText, padL, badgeY + 12);
 
-    // Fila 2: Metadatos compactos
+    // Fila 2 fija: Metadatos compactos
     const metaParts = [];
     if (ejercicio.modalidad) metaParts.push(ejercicio.modalidad === 'Ambos' ? 'F11 / F7' : ejercicio.modalidad);
     if (ejercicio.duracion) metaParts.push(`Duración: ${ejercicio.duracion} min`);
@@ -299,46 +585,98 @@ function drawFooterPanel(ctx, ejercicio, equipoNombre) {
         const desc = ejercicio.descanso ? ` + ${ejercicio.descanso}' desc.` : '';
         metaParts.push(`${ejercicio.repeticiones}×${ejercicio.tiempoRep}'${desc}`);
     }
-    if (ejercicio.intensidad) metaParts.push(`Intensidad: ${ejercicio.intensidad}`);
-    if (ejercicio.jugadores) metaParts.push(`Jugadores: ${ejercicio.jugadores}`);
+    if (ejercicio.intensidad) metaParts.push(`Int: ${ejercicio.intensidad}`);
+    if (ejercicio.jugadores) metaParts.push(`Jug: ${ejercicio.jugadores}`);
 
-    const metaY = PITCH_AREA_H + 54;
-    ctx.font = '600 13px system-ui, -apple-system, sans-serif';
+    const metaY = PITCH_AREA_H + 46;
+    ctx.font = '600 12.5px system-ui, -apple-system, sans-serif';
     ctx.fillStyle = '#475569';
     const metaText = metaParts.length > 0 ? metaParts.join('  ·  ') : 'Tarea de entrenamiento';
     ctx.fillText(truncateText(ctx, metaText, contentW), padL, metaY);
 
-    // Fila 3 (opcional): Material
-    const hasMaterial = Boolean(ejercicio.material && String(ejercicio.material).trim());
-    let descStartY = PITCH_AREA_H + 78;
-    let maxDescLines = 4;
-
+    // Fila 3 fija (opcional): Material
     if (hasMaterial) {
-        const matY = PITCH_AREA_H + 75;
-        ctx.font = '600 12.5px system-ui, -apple-system, sans-serif';
+        const matY = PITCH_AREA_H + 66;
+        ctx.font = '600 12px system-ui, -apple-system, sans-serif';
         ctx.fillStyle = '#b45309';
         const matText = truncateText(ctx, `Material: ${String(ejercicio.material).trim()}`, contentW);
         ctx.fillText(matText, padL, matY);
-        descStartY = PITCH_AREA_H + 97;
-        maxDescLines = 3;
     }
 
-    // Fila 4: Descripción ajustada a líneas legibles
-    ctx.font = '400 13.5px system-ui, -apple-system, sans-serif';
+    // Línea sutil separando cabecera fija de la zona de descripción con scroll
+    ctx.fillStyle = '#f1f5f9';
+    ctx.fillRect(padL, descTop - 6, contentW, 1);
+
+    // Calcular desplazamiento de scroll suave (10% pausa inicial -> 80% scroll -> 10% pausa final)
+    let scrollRatio = 0;
+    if (maxScroll > 0) {
+        if (tacticalProgress <= 0.1) {
+            scrollRatio = 0;
+        } else if (tacticalProgress >= 0.9) {
+            scrollRatio = 1;
+        } else {
+            scrollRatio = (tacticalProgress - 0.1) / 0.8;
+        }
+    }
+    const scrollOffset = maxScroll * scrollRatio;
+
+    // Ventana recortada para la descripción con scroll
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(padL - 2, descTop, textW + 4, viewportH);
+    ctx.clip();
+
+    ctx.font = '400 14px system-ui, -apple-system, sans-serif';
     ctx.fillStyle = '#334155';
-    const descLines = wrapTextLines(ctx, ejercicio.descripcion, contentW, maxDescLines);
-    const lineH = 19;
-    descLines.forEach((line, idx) => {
-        ctx.fillText(line, padL, descStartY + idx * lineH);
+    ctx.textBaseline = 'top';
+
+    lines.forEach((line, idx) => {
+        const yPos = descTop + idx * lineH - scrollOffset;
+        if (yPos + lineH >= descTop - 4 && yPos <= descTop + viewportH + 4) {
+            ctx.fillText(line, padL, yPos);
+        }
     });
+
+    // Degradados sutiles arriba/abajo al hacer scroll
+    if (maxScroll > 0) {
+        if (scrollOffset > 2) {
+            const topFade = ctx.createLinearGradient(0, descTop, 0, descTop + 8);
+            topFade.addColorStop(0, 'rgba(255,255,255,0.92)');
+            topFade.addColorStop(1, 'rgba(255,255,255,0)');
+            ctx.fillStyle = topFade;
+            ctx.fillRect(padL, descTop, textW, 8);
+        }
+        if (scrollOffset < maxScroll - 2) {
+            const botFade = ctx.createLinearGradient(0, descTop + viewportH - 8, 0, descTop + viewportH);
+            botFade.addColorStop(0, 'rgba(255,255,255,0)');
+            botFade.addColorStop(1, 'rgba(255,255,255,0.92)');
+            ctx.fillStyle = botFade;
+            ctx.fillRect(padL, descTop + viewportH - 8, textW, 8);
+        }
+    }
+    ctx.restore();
+
+    // Indicador discreto de barra de scroll cuando hay más texto
+    if (maxScroll > 0) {
+        const trackX = padL + contentW - 4;
+        const trackY = descTop + 2;
+        const trackH = Math.max(16, viewportH - 4);
+        drawRoundedRect(ctx, trackX, trackY, 3.5, trackH, 2);
+        ctx.fillStyle = '#e2e8f0';
+        ctx.fill();
+
+        const thumbH = Math.max(12, Math.round(trackH * (viewportH / Math.max(viewportH, totalH))));
+        const thumbY = trackY + Math.round((trackH - thumbH) * scrollRatio);
+        drawRoundedRect(ctx, trackX, thumbY, 3.5, thumbH, 2);
+        ctx.fillStyle = '#10b981';
+        ctx.fill();
+    }
 }
 
-function drawPitchFrame(ctx, staticEl, dims, activeStep, maxSteps, globalProgress) {
-    // Fondo del lienzo superior (75%)
+function drawPitchFrame(ctx, staticEl, dims, activeStep, maxSteps, tacticalProgress) {
     ctx.fillStyle = '#059669';
     ctx.fillRect(0, 0, VIDEO_W, PITCH_AREA_H);
 
-    // Sutil marco interior
     const padX = 18;
     const padY = 14;
     const availW = VIDEO_W - padX * 2;
@@ -349,19 +687,16 @@ function drawPitchFrame(ctx, staticEl, dims, activeStep, maxSteps, globalProgres
     const drawX = Math.round((VIDEO_W - drawW) / 2);
     const drawY = Math.round((PITCH_AREA_H - drawH) / 2);
 
-    // Sombra suave bajo el campo
     drawRoundedRect(ctx, drawX - 2, drawY + 3, drawW + 4, drawH + 4, 8);
     ctx.fillStyle = 'rgba(2, 44, 34, 0.28)';
     ctx.fill();
 
-    // Pizarra renderizada por Fabric
     ctx.drawImage(staticEl, drawX, drawY, drawW, drawH);
 
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.25)';
     ctx.lineWidth = 1.5;
     ctx.strokeRect(drawX, drawY, drawW, drawH);
 
-    // Etiqueta discreta de paso en la esquina superior derecha
     const badgeLabel = maxSteps > 1 ? `Paso ${activeStep} / ${maxSteps}` : 'Vista táctica';
     ctx.font = '700 12px system-ui, -apple-system, sans-serif';
     const textW = ctx.measureText(badgeLabel).width;
@@ -378,11 +713,10 @@ function drawPitchFrame(ctx, staticEl, dims, activeStep, maxSteps, globalProgres
     ctx.textBaseline = 'middle';
     ctx.fillText(badgeLabel, badgeX + 10, badgeY + badgeH / 2);
 
-    // Barra fina de progreso en la costura entre pizarra y ficha
     ctx.fillStyle = 'rgba(15, 23, 42, 0.16)';
     ctx.fillRect(0, PITCH_AREA_H - 4, VIDEO_W, 4);
     ctx.fillStyle = '#34d399';
-    ctx.fillRect(0, PITCH_AREA_H - 4, Math.round(VIDEO_W * globalProgress), 4);
+    ctx.fillRect(0, PITCH_AREA_H - 4, Math.round(VIDEO_W * tacticalProgress), 4);
 }
 
 async function entregarVideo(blob, filename) {
@@ -402,7 +736,6 @@ async function entregarVideo(blob, filename) {
             }
         } catch (err) {
             if (err && err.name === 'AbortError') return;
-            // Si el gesto expiró (NotAllowedError) u otro fallo, descargar directamente
         }
     }
 
@@ -447,7 +780,6 @@ export async function exportarEjercicioVideo(ejercicio, { equipoNombre = '' } = 
     });
 
     try {
-        // Asegurar fuentes (Font Awesome para iconos de jugadores/porteros)
         if (document.fonts && document.fonts.ready) {
             await Promise.race([
                 document.fonts.ready,
@@ -478,7 +810,6 @@ export async function exportarEjercicioVideo(ejercicio, { equipoNombre = '' } = 
             await new Promise(resolve => {
                 staticCanvas.loadFromJSON(parsedState, () => {
                     staticCanvas.getObjects().slice().forEach(o => {
-                        // Compatibilidad con trayectorias antiguas
                         if (o.traj_save) {
                             if (!o.keyframes) o.keyframes = {};
                             o.keyframes[1] = { x: o.left, y: o.top };
@@ -486,7 +817,6 @@ export async function exportarEjercicioVideo(ejercicio, { equipoNombre = '' } = 
                                 if (t) o.keyframes[idx + 2] = { x: t.x, y: t.y };
                             });
                         }
-                        // Eliminar grupos de líneas heredados
                         if (o.type === 'group' && o.getObjects().length >= 5 && !o.isFieldLine && !o.isPlayer && !o.isBall && !o.isCone && !o.isPica && !o.isMiniPorteria) {
                             staticCanvas.remove(o);
                         }
@@ -532,11 +862,18 @@ export async function exportarEjercicioVideo(ejercicio, { equipoNombre = '' } = 
         compositeCanvas.height = VIDEO_H;
         const ctx = compositeCanvas.getContext('2d');
 
-        // Dibujar ficha estática inicial y primer fotograma de la pizarra
-        drawFooterPanel(ctx, ejercicio, equipoNombre);
-        drawPitchFrame(ctx, staticCanvas.getElement(), dims, 1, maxSteps, 0);
+        // Buffer auxiliar para transición suave portada -> vista 75/25
+        const tacticalCanvas = document.createElement('canvas');
+        tacticalCanvas.width = VIDEO_W;
+        tacticalCanvas.height = VIDEO_H;
+        const tacticalCtx = tacticalCanvas.getContext('2d');
 
-        const timeline = buildTimeline(maxSteps);
+        const scrollLayout = computeScrollLayout(ctx, ejercicio);
+        const timeline = buildTimeline(maxSteps, scrollLayout.maxScroll, scrollLayout.lineH);
+
+        // Dibujar primer fotograma de portada
+        drawCoverFrame(ctx, ejercicio, equipoNombre, 0, Math.ceil(COVER_DURATION_MS / 1000));
+
         const mimeType = seleccionarMimeSoportado();
         const ext = mimeType.includes('mp4') ? 'mp4' : 'webm';
         const filename = `ejercicio-${sanitizarNombreArchivo(ejercicio.nombre)}.${ext}`;
@@ -557,7 +894,7 @@ export async function exportarEjercicioVideo(ejercicio, { equipoNombre = '' } = 
             recorder.onerror = (ev) => reject(ev.error || new Error('Error en la grabación de vídeo'));
         });
 
-        uiProgress.update(5, 'Grabando animación...');
+        uiProgress.update(5, 'Grabando portada inicial...');
         recorder.start(250);
 
         const startTime = performance.now();
@@ -572,11 +909,31 @@ export async function exportarEjercicioVideo(ejercicio, { equipoNombre = '' } = 
                 if (elapsed - lastDrawAt >= frameInterval || elapsed >= timeline.totalDuration) {
                     lastDrawAt = elapsed;
                     const sample = sampleTimeline(timeline, elapsed);
-                    if (maxSteps > 1) {
-                        posicionarObjetos(sample.fromStep, sample.toStep, sample.t);
+
+                    if (sample.inCover) {
+                        drawCoverFrame(ctx, ejercicio, equipoNombre, sample.coverProgress, sample.remainingSec);
+                        if (sample.transitionT > 0) {
+                            drawPitchFrame(tacticalCtx, staticCanvas.getElement(), dims, 1, maxSteps, 0);
+                            drawFooterPanel(tacticalCtx, ejercicio, equipoNombre, scrollLayout, 0);
+                            ctx.save();
+                            ctx.globalAlpha = easeInOutCubic(sample.transitionT);
+                            ctx.drawImage(tacticalCanvas, 0, 0);
+                            ctx.restore();
+                        }
+                        uiProgress.update(5 + sample.globalProgress * 90, 'Grabando portada inicial...');
+                    } else {
+                        if (maxSteps > 1) {
+                            posicionarObjetos(sample.fromStep, sample.toStep, sample.t);
+                        }
+                        drawPitchFrame(ctx, staticCanvas.getElement(), dims, sample.activeStep, maxSteps, sample.tacticalProgress);
+                        drawFooterPanel(ctx, ejercicio, equipoNombre, scrollLayout, sample.tacticalProgress);
+                        uiProgress.update(
+                            5 + sample.globalProgress * 90,
+                            maxSteps > 1
+                                ? `Grabando pizarra (paso ${sample.activeStep}/${maxSteps})...`
+                                : 'Grabando pizarra y descripción...'
+                        );
                     }
-                    drawPitchFrame(ctx, staticCanvas.getElement(), dims, sample.activeStep, maxSteps, sample.globalProgress);
-                    uiProgress.update(5 + sample.globalProgress * 90, maxSteps > 1 ? `Grabando paso ${sample.activeStep} de ${maxSteps}...` : 'Generando vídeo ligero...');
                 }
 
                 if (elapsed >= timeline.totalDuration) {
