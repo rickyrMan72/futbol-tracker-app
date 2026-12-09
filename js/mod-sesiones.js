@@ -9,6 +9,14 @@ export let todasLasSesiones = [];
 let unsubSesiones = null;
 const contenedor = document.getElementById('lista-sesiones-container');
 
+function escapeHtml(text) {
+    return String(text ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+}
+
 export function initSesiones() {
     if (!auth.currentUser) return;
     
@@ -45,6 +53,7 @@ export function initSesiones() {
         const data = {
             fecha: document.getElementById('input-sesion-fecha').value,
             objetivo: document.getElementById('input-sesion-objetivo').value,
+            descripcion: document.getElementById('input-sesion-descripcion').value,
             ejercicios: Array.from(document.querySelectorAll('.chk-ej:checked')).map(cb => cb.value),
             asistencia: Array.from(document.querySelectorAll('.chk-jug:checked')).map(cb => cb.value),
             equipoId: equipoIdActivo
@@ -70,6 +79,7 @@ export function initSesiones() {
             const sesionSnapshot = {
                 fecha: document.getElementById('input-sesion-fecha').value || new Date().toISOString().split('T')[0],
                 objetivo: document.getElementById('input-sesion-objetivo').value.trim() || 'Sesión de entrenamiento',
+                descripcion: document.getElementById('input-sesion-descripcion').value || '',
                 ejercicios: Array.from(document.querySelectorAll('.chk-ej:checked')).map(cb => cb.value),
                 asistencia: Array.from(document.querySelectorAll('.chk-jug:checked')).map(cb => cb.value)
             };
@@ -140,8 +150,9 @@ function dibujarSesiones() {
                 <button class="require-editor btn-edit-ses w-8 h-8 bg-purple-50 hover:bg-purple-100 text-purple-600 rounded-full transition-colors" data-id="${ses.id}" title="Editar Sesión"><i class="fa-solid fa-pen"></i></button>
                 <button class="require-editor btn-del-ses w-8 h-8 bg-red-50 hover:bg-red-100 text-red-500 rounded-full transition-colors" data-id="${ses.id}" title="Eliminar Sesión"><i class="fa-solid fa-trash"></i></button>
             </div>
-            <div class="font-bold text-slate-700 mb-2">${ses.fecha}</div>
-            <h4 class="font-bold text-lg mb-2 line-clamp-2" title="${ses.objetivo}">${ses.objetivo}</h4>
+            <div class="font-bold text-slate-700 mb-2">${escapeHtml(ses.fecha)}</div>
+            <h4 class="font-bold text-lg mb-2 line-clamp-2" title="${escapeHtml(ses.objetivo)}">${escapeHtml(ses.objetivo)}</h4>
+            ${ses.descripcion ? `<p class="text-sm text-slate-500 line-clamp-3 mb-3 whitespace-pre-wrap">${escapeHtml(ses.descripcion)}</p>` : ''}
             <div class="mt-auto pt-3 border-t text-sm text-slate-500 flex items-center justify-between gap-2">
                 <div>
                     <i class="fa-solid fa-clipboard-list mr-1"></i> Ejercicios: <span class="font-bold text-slate-700">${ses.ejercicios?.length || 0}</span> | 
@@ -181,6 +192,7 @@ function dibujarSesiones() {
         card.querySelector('.btn-edit-ses').addEventListener('click', (e) => {
             document.getElementById('input-sesion-fecha').value = ses.fecha;
             document.getElementById('input-sesion-objetivo').value = ses.objetivo;
+            document.getElementById('input-sesion-descripcion').value = ses.descripcion || '';
             
             // Build the lists with checked states based on the session data
             document.getElementById('sesion-ejercicios-list').innerHTML = todosLosEjercicios.map(ej => {

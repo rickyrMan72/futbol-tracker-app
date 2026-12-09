@@ -251,6 +251,13 @@ function buildSesionPdfElement({ sesion, equipoNombre, ejerciciosConImagenes, as
             </div>
         </div>
 
+        ${sesion.descripcion && String(sesion.descripcion).trim() ? `
+        <div class="pdf-avoid-break" style="break-inside: avoid; page-break-inside: avoid; border: 1px solid #ddd6fe; border-left: 4px solid #6d28d9; border-radius: 8px; padding: 9px 12px; margin-bottom: 10px; background: #faf5ff;">
+            <div style="font-size: 10px; font-weight: 700; text-transform: uppercase; color: #6d28d9; letter-spacing: 0.4px; margin-bottom: 4px;">Descripción de la sesión</div>
+            <div style="font-size: 11.5px; line-height: 1.5; color: #1e293b; white-space: pre-wrap;">${escapeHtml(sesion.descripcion)}</div>
+        </div>
+        ` : ''}
+
         <div class="pdf-avoid-break" style="break-inside: avoid; page-break-inside: avoid; border: 1px solid #e2e8f0; border-radius: 8px; padding: 9px 11px; margin-bottom: 14px; background: #ffffff;">
             <div style="font-size: 10px; font-weight: 700; text-transform: uppercase; color: #475569; letter-spacing: 0.4px; margin-bottom: 5px;">Jugadores en la sesión</div>
             <div>${asistenciaHTML}</div>
