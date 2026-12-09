@@ -2,6 +2,8 @@ import { db, collection, addDoc, onSnapshot, deleteDoc, doc, updateDoc, query, w
 import { mostrarNotificacion, bindModal, confirmarAccion } from './ui.js';
 import { todosLosEjercicios } from './mod-ejercicios.js';
 import { todosLosJugadores, equipoIdActivo } from './mod-jugadores.js';
+import { todosLosEquipos } from './mod-equipos.js';
+import { exportarSesionPDF } from './components/pdf-sesion.js';
 
 export let todasLasSesiones = [];
 let unsubSesiones = null;
@@ -61,6 +63,26 @@ export function initSesiones() {
             closeModSes(); 
         } catch(e) { mostrarNotificacion("Error", true); }
     });
+
+    const btnExportModalPdf = document.getElementById('btn-export-sesion-pdf-modal');
+    if (btnExportModalPdf) {
+        btnExportModalPdf.addEventListener('click', async () => {
+            const sesionSnapshot = {
+                fecha: document.getElementById('input-sesion-fecha').value || new Date().toISOString().split('T')[0],
+                objetivo: document.getElementById('input-sesion-objetivo').value.trim() || 'Sesión de entrenamiento',
+                ejercicios: Array.from(document.querySelectorAll('.chk-ej:checked')).map(cb => cb.value),
+                asistencia: Array.from(document.querySelectorAll('.chk-jug:checked')).map(cb => cb.value)
+            };
+            const equipoNombre = todosLosEquipos.find(eq => eq.id === equipoIdActivo)?.nombre || '';
+            await exportarSesionPDF({
+                sesion: sesionSnapshot,
+                todosLosEjercicios,
+                todosLosJugadores,
+                equipoNombre,
+                triggerBtn: btnExportModalPdf
+            });
+        });
+    }
 }
 
 export function renderizarSesiones() {
@@ -120,12 +142,31 @@ function dibujarSesiones() {
             </div>
             <div class="font-bold text-slate-700 mb-2">${ses.fecha}</div>
             <h4 class="font-bold text-lg mb-2 line-clamp-2" title="${ses.objetivo}">${ses.objetivo}</h4>
-            <div class="mt-auto pt-3 border-t text-sm text-slate-500">
-                <i class="fa-solid fa-clipboard-list mr-1"></i> Ejercicios: <span class="font-bold text-slate-700">${ses.ejercicios?.length || 0}</span> | 
-                <i class="fa-solid fa-users mr-1"></i> Asistencia: <span class="font-bold text-slate-700">${ses.asistencia?.length || 0}</span>
+            <div class="mt-auto pt-3 border-t text-sm text-slate-500 flex items-center justify-between gap-2">
+                <div>
+                    <i class="fa-solid fa-clipboard-list mr-1"></i> Ejercicios: <span class="font-bold text-slate-700">${ses.ejercicios?.length || 0}</span> | 
+                    <i class="fa-solid fa-users mr-1"></i> Asistencia: <span class="font-bold text-slate-700">${ses.asistencia?.length || 0}</span>
+                </div>
+                <button type="button" class="btn-pdf-ses px-2.5 py-1 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1 shrink-0" title="Exportar sesión a PDF">
+                    <i class="fa-solid fa-file-pdf"></i> PDF
+                </button>
             </div>
         `;
         
+        card.querySelector('.btn-pdf-ses').addEventListener('click', async (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            const btn = e.currentTarget;
+            const equipoNombre = todosLosEquipos.find(eq => eq.id === equipoIdActivo)?.nombre || '';
+            await exportarSesionPDF({
+                sesion: ses,
+                todosLosEjercicios,
+                todosLosJugadores,
+                equipoNombre,
+                triggerBtn: btn
+            });
+        });
+
         card.querySelector('.btn-del-ses').addEventListener('click', async (e) => {
             if (await confirmarAccion('¿Eliminar sesión de forma permanente?')) {
                 try {
