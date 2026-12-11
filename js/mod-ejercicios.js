@@ -7,7 +7,17 @@ import { todosLosEquipos } from './mod-equipos.js';
 
 export let todosLosEjercicios = [];
 let unsubEjercicios = null;
+let viewModeEjercicios = localStorage.getItem('ejerciciosViewMode') || 'cards';
+let ejerciciosEventsBound = false;
 const contenedor = document.getElementById('lista-ejercicios-container');
+
+function escapeHtml(text) {
+    return String(text ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+}
 
 function obtenerNombreEquipoActivo() {
     return todosLosEquipos.find(eq => eq.id === equipoIdActivo)?.nombre || '';
@@ -50,6 +60,43 @@ function cargarEjercicios() {
 
 export function initEjercicios() {
     cargarEjercicios();
+
+    const btnViewCards = document.getElementById('btn-ejercicios-view-cards');
+    const btnViewList = document.getElementById('btn-ejercicios-view-list');
+
+    const updateViewButtons = () => {
+        if (!btnViewCards || !btnViewList) return;
+        if (viewModeEjercicios === 'cards') {
+            btnViewCards.className = 'flex-1 sm:flex-none px-3 py-1.5 bg-white shadow-sm text-slate-800 rounded-md text-sm font-medium transition-all';
+            btnViewList.className = 'flex-1 sm:flex-none px-3 py-1.5 text-slate-500 hover:text-slate-700 rounded-md text-sm font-medium transition-all';
+        } else {
+            btnViewList.className = 'flex-1 sm:flex-none px-3 py-1.5 bg-white shadow-sm text-slate-800 rounded-md text-sm font-medium transition-all';
+            btnViewCards.className = 'flex-1 sm:flex-none px-3 py-1.5 text-slate-500 hover:text-slate-700 rounded-md text-sm font-medium transition-all';
+        }
+    };
+
+    updateViewButtons();
+
+    if (ejerciciosEventsBound) return;
+    ejerciciosEventsBound = true;
+
+    if (btnViewCards) {
+        btnViewCards.addEventListener('click', () => {
+            viewModeEjercicios = 'cards';
+            localStorage.setItem('ejerciciosViewMode', 'cards');
+            updateViewButtons();
+            renderizar();
+        });
+    }
+
+    if (btnViewList) {
+        btnViewList.addEventListener('click', () => {
+            viewModeEjercicios = 'list';
+            localStorage.setItem('ejerciciosViewMode', 'list');
+            updateViewButtons();
+            renderizar();
+        });
+    }
     
     document.addEventListener('equipoModificado', () => {
         cargarEjercicios();
@@ -166,6 +213,93 @@ export function initEjercicios() {
             return;
         }
 
+        const abrirModalEjercicio = (ej, { duplicar = false } = {}) => {
+            const form = document.getElementById('form-ejercicio');
+            const inputNombre = document.getElementById('input-nombre');
+
+            inputNombre.value = duplicar ? `${(ej.nombre || 'Ejercicio').trim()} (Copia)` : (ej.nombre || '');
+            document.getElementById('input-categoria').value = ej.categoria || 'Táctico';
+            document.getElementById('input-modalidad').value = ej.modalidad || 'Ambos';
+            document.getElementById('input-tiempo-rep').value = ej.tiempoRep || '';
+            document.getElementById('input-reps').value = ej.repeticiones || 1;
+            document.getElementById('input-descanso').value = ej.descanso || 0;
+            document.getElementById('input-duracion').value = ej.duracion ?? 0;
+            document.getElementById('input-intensidad').value = ej.intensidad || '';
+            document.getElementById('input-jugadores').value = ej.jugadores || '';
+            document.getElementById('input-material').value = ej.material || '';
+            document.getElementById('input-descripcion').value = ej.descripcion || '';
+            document.getElementById('pizarra-fondo').value = ej.pizarraFondo || 'completo';
+
+            if (duplicar) {
+                delete form.dataset.editId;
+                document.querySelector('#modal-ejercicio h3').innerText = "Duplicar Ejercicio";
+            } else {
+                form.dataset.editId = ej.id;
+                document.querySelector('#modal-ejercicio h3').innerText = "Editar Ejercicio";
+            }
+
+            document.getElementById('modal-ejercicio').classList.remove('hidden');
+            setTimeout(() => {
+                initCanvas();
+                const canvas = getCanvas();
+                if (ej.pizarraState && canvas) {
+                    canvas.loadFromJSON(ej.pizarraState, () => {
+                        canvas.getObjects().forEach(o => {
+                            // Translate old trajectories format mapping into keyframes 
+                            if(o.traj_save) {
+                                if (!o.keyframes) o.keyframes = {};
+                                o.keyframes[1] = {x: o.left, y: o.top};
+                                o.traj_save.forEach((t, i) => {
+                                    if(t) {
+                                        o.keyframes[i+2] = {x: t.x, y: t.y};
+                                    }
+                                });
+                            }
+
+                            // Remove old legacy field groups
+                            if(o.type === 'group' && o.getObjects().length >= 5 && !o.isFieldLine && !o.isPlayer && !o.isBall && !o.isCone && !o.isPica && !o.isMiniPorteria && !o.isPorteria && !o.isZonaRect) {
+                                canvas.remove(o);
+                            }
+                            // Keep resize/rotate controls enabled for tactical zone rectangles
+                            if (o.isZonaRect) {
+                                o.set({
+                                    hasControls: true,
+                                    hasBorders: true,
+                                    lockScalingX: false,
+                                    lockScalingY: false,
+                                    lockRotation: false,
+                                    strokeUniform: true,
+                                    cornerColor: '#ffffff',
+                                    cornerStrokeColor: '#0f172a',
+                                    borderColor: 'rgba(255,255,255,0.9)',
+                                    cornerSize: 8,
+                                    transparentCorners: false
+                                });
+                            } else if (o.isPlayer || o.isBall || o.isCone || o.isPica || o.isMiniPorteria || o.isPorteria || o.text === '⚽' || o.type === 'group') {
+                                // Ensure players, balls, cones, picas, goals, and any grouping are not resizable or rotatable via handles
+                                if (!o.isFieldLine) {
+                                    o.set('hasControls', false);
+                                    o.set('hasBorders', true);
+                                    o.set('lockScalingX', true);
+                                    o.set('lockScalingY', true);
+                                    o.set('lockRotation', true);
+                                }
+                            }
+                        });
+                        drawField(document.getElementById('pizarra-fondo').value);
+                        resizeCanvas();
+                        updateStepUI();
+                        clearUndoStack();
+                        saveState();
+                    });
+                }
+                if (duplicar) {
+                    inputNombre.focus();
+                    inputNombre.select();
+                }
+            }, 50);
+        };
+
         const btnEdit = e.target.closest('.btn-edit');
         if (btnEdit) {
             e.preventDefault();
@@ -173,80 +307,19 @@ export function initEjercicios() {
             const id = btnEdit.getAttribute('data-id');
             const ej = todosLosEjercicios.find(x => x.id === id);
             if (ej) {
-                document.getElementById('input-nombre').value = ej.nombre;
-                document.getElementById('input-categoria').value = ej.categoria || 'Táctico';
-                document.getElementById('input-modalidad').value = ej.modalidad || 'Ambos';
-                document.getElementById('input-tiempo-rep').value = ej.tiempoRep || '';
-                document.getElementById('input-reps').value = ej.repeticiones || 1;
-                document.getElementById('input-descanso').value = ej.descanso || 0;
-                document.getElementById('input-duracion').value = ej.duracion;
-                document.getElementById('input-intensidad').value = ej.intensidad || '';
-                document.getElementById('input-jugadores').value = ej.jugadores || '';
-                document.getElementById('input-material').value = ej.material || '';
-                document.getElementById('input-descripcion').value = ej.descripcion;
-                if (ej.pizarraFondo) {
-                    document.getElementById('pizarra-fondo').value = ej.pizarraFondo;
-                }
-                
-                document.getElementById('form-ejercicio').dataset.editId = id;
-                document.querySelector('#modal-ejercicio h3').innerText = "Editar Ejercicio";
+                abrirModalEjercicio(ej, { duplicar: false });
+            }
+            return;
+        }
 
-                document.getElementById('modal-ejercicio').classList.remove('hidden');
-                setTimeout(() => {
-                    initCanvas();
-                    const canvas = getCanvas();
-                    if (ej.pizarraState && canvas) {
-                        canvas.loadFromJSON(ej.pizarraState, () => {
-                            canvas.getObjects().forEach(o => {
-                                // Translate old trajectories format mapping into keyframes 
-                                if(o.traj_save) {
-                                    if (!o.keyframes) o.keyframes = {};
-                                    o.keyframes[1] = {x: o.left, y: o.top};
-                                    o.traj_save.forEach((t, i) => {
-                                        if(t) {
-                                            o.keyframes[i+2] = {x: t.x, y: t.y};
-                                        }
-                                    });
-                                }
-
-                                // Remove old legacy field groups
-                                if(o.type === 'group' && o.getObjects().length >= 5 && !o.isFieldLine && !o.isPlayer && !o.isBall && !o.isCone && !o.isPica && !o.isMiniPorteria && !o.isPorteria && !o.isZonaRect) {
-                                    canvas.remove(o);
-                                }
-                                // Keep resize/rotate controls enabled for tactical zone rectangles
-                                if (o.isZonaRect) {
-                                    o.set({
-                                        hasControls: true,
-                                        hasBorders: true,
-                                        lockScalingX: false,
-                                        lockScalingY: false,
-                                        lockRotation: false,
-                                        strokeUniform: true,
-                                        cornerColor: '#ffffff',
-                                        cornerStrokeColor: '#0f172a',
-                                        borderColor: 'rgba(255,255,255,0.9)',
-                                        cornerSize: 8,
-                                        transparentCorners: false
-                                    });
-                                } else if (o.isPlayer || o.isBall || o.isCone || o.isPica || o.isMiniPorteria || o.isPorteria || o.text === '⚽' || o.type === 'group') {
-                                    // Ensure players, balls, cones, picas, goals, and any grouping are not resizable or rotatable via handles
-                                    if (!o.isFieldLine) {
-                                        o.set('hasControls', false);
-                                        o.set('hasBorders', true);
-                                        o.set('lockScalingX', true);
-                                        o.set('lockScalingY', true);
-                                        o.set('lockRotation', true);
-                                    }
-                                }
-                            });
-                            drawField(document.getElementById('pizarra-fondo').value);
-                            resizeCanvas();
-                            updateStepUI();
-                            clearUndoStack();
-                            saveState();
-                        });
-                    }
-                }, 50);
+        const btnDuplicate = e.target.closest('.btn-duplicate');
+        if (btnDuplicate) {
+            e.preventDefault();
+            e.stopPropagation();
+            const id = btnDuplicate.getAttribute('data-id');
+            const ej = todosLosEjercicios.find(x => x.id === id);
+            if (ej) {
+                abrirModalEjercicio(ej, { duplicar: true });
             }
             return;
         }
@@ -270,13 +343,103 @@ export function initEjercicios() {
 function renderizar() {
     const btnAdd = document.getElementById('btn-open-modal');
     if (!equipoIdActivo) {
+        contenedor.className = 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6';
         contenedor.innerHTML = `<div class="col-span-full py-10 text-slate-400 text-center"><p>Selecciona un equipo para ver los ejercicios.</p></div>`;
         if (btnAdd) btnAdd.disabled = true;
         return;
     }
     if (btnAdd) btnAdd.disabled = false;
 
-    contenedor.innerHTML = todosLosEjercicios.length === 0 ? `<div class="col-span-full py-10 text-slate-400 text-center"><p>No hay ejercicios en este equipo.</p></div>` : '';
+    if (todosLosEjercicios.length === 0) {
+        contenedor.className = 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6';
+        contenedor.innerHTML = `<div class="col-span-full py-10 text-slate-400 text-center"><p>No hay ejercicios en este equipo.</p></div>`;
+        return;
+    }
+
+    if (viewModeEjercicios === 'list') {
+        contenedor.className = 'w-full overflow-x-auto pb-4';
+        contenedor.innerHTML = `
+            <div class="min-w-full inline-block align-middle">
+                <div class="overflow-hidden border border-slate-200 rounded-xl shadow-sm bg-white">
+                    <table class="min-w-full divide-y divide-slate-200 text-left text-sm text-slate-600">
+                        <thead class="bg-slate-50 text-slate-700 uppercase text-[11px] font-bold tracking-wider">
+                            <tr>
+                                <th scope="col" class="px-4 py-3">Ejercicio</th>
+                                <th scope="col" class="px-4 py-3 text-center">Categoría</th>
+                                <th scope="col" class="px-4 py-3">Tiempo / Carga</th>
+                                <th scope="col" class="px-4 py-3">Jugadores / Material</th>
+                                <th scope="col" class="px-4 py-3 text-right">Acciones</th>
+                            </tr>
+                        </thead>
+                        <tbody id="table-ejercicios-body" class="divide-y divide-slate-100 bg-white"></tbody>
+                    </table>
+                </div>
+            </div>
+        `;
+
+        const tbody = contenedor.querySelector('#table-ejercicios-body');
+        todosLosEjercicios.forEach(ej => {
+            const catColor = ej.categoria === 'Táctico'
+                ? 'bg-blue-50 text-blue-700 border-blue-200'
+                : (ej.categoria === 'Físico' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-amber-50 text-amber-700 border-amber-200');
+
+            const thumbHTML = ej.pizarraImage
+                ? `<img src="${ej.pizarraImage}" class="w-14 h-9 object-cover rounded-md border border-slate-200 bg-emerald-600 shrink-0" alt="${escapeHtml(ej.nombre)}">`
+                : `<div class="w-14 h-9 rounded-md bg-slate-800 flex items-center justify-center text-slate-400 shrink-0"><i class="fa-solid fa-pen text-xs"></i></div>`;
+
+            const tr = document.createElement('tr');
+            tr.className = 'hover:bg-slate-50 transition-colors';
+            tr.innerHTML = `
+                <td class="px-4 py-3">
+                    <div class="flex items-center gap-3 min-w-[220px]">
+                        ${thumbHTML}
+                        <div class="min-w-0">
+                            <div class="font-bold text-slate-800 truncate max-w-[220px] sm:max-w-[300px]" title="${escapeHtml(ej.nombre)}">${escapeHtml(ej.nombre)}</div>
+                            ${ej.descripcion ? `<div class="text-xs text-slate-500 truncate max-w-[220px] sm:max-w-[300px]" title="${escapeHtml(ej.descripcion)}">${escapeHtml(ej.descripcion)}</div>` : ''}
+                        </div>
+                    </div>
+                </td>
+                <td class="px-4 py-3 text-center whitespace-nowrap">
+                    <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold border ${catColor}">${escapeHtml(ej.categoria || 'Táctico')}</span>
+                </td>
+                <td class="px-4 py-3 whitespace-nowrap">
+                    <div class="flex flex-wrap items-center gap-1.5 text-xs">
+                        <span class="font-bold text-slate-700 bg-slate-100 px-2 py-0.5 rounded border border-slate-200"><i class="fa-regular fa-clock mr-1 text-slate-400"></i>${ej.duracion || 0}m</span>
+                        ${(ej.repeticiones && ej.repeticiones > 1) ? `<span class="text-slate-600 bg-slate-50 px-2 py-0.5 rounded border border-slate-200">${ej.repeticiones}x${ej.tiempoRep || 0}'</span>` : ''}
+                        ${ej.intensidad ? `<span class="text-orange-700 bg-orange-50 px-2 py-0.5 rounded border border-orange-200"><i class="fa-solid fa-fire mr-1"></i>${escapeHtml(ej.intensidad)}</span>` : ''}
+                    </div>
+                </td>
+                <td class="px-4 py-3">
+                    <div class="text-xs text-slate-700 flex flex-wrap items-center gap-1.5">
+                        ${ej.jugadores ? `<span class="bg-slate-100 px-2 py-0.5 rounded border border-slate-200 font-medium whitespace-nowrap"><i class="fa-solid fa-users mr-1 text-slate-400"></i>${escapeHtml(ej.jugadores)}</span>` : ''}
+                        ${(ej.modalidad && ej.modalidad !== 'Ambos') ? `<span class="bg-slate-100 px-2 py-0.5 rounded border border-slate-200 font-medium whitespace-nowrap">${escapeHtml(ej.modalidad)}</span>` : ''}
+                    </div>
+                    ${ej.material ? `<div class="text-[11px] text-amber-700 truncate max-w-[180px] mt-1" title="${escapeHtml(ej.material)}"><i class="fa-solid fa-bullseye mr-1"></i>${escapeHtml(ej.material)}</div>` : ''}
+                </td>
+                <td class="px-4 py-3 text-right whitespace-nowrap">
+                    <div class="flex items-center justify-end gap-1.5">
+                        <button type="button" class="btn-export-video w-8 h-8 bg-slate-800 hover:bg-slate-900 text-white rounded-lg transition-colors shadow-sm flex items-center justify-center text-xs" data-id="${ej.id}" title="Exportar ejercicio en vídeo ligero para compartir">
+                            <i class="fa-solid fa-video"></i>
+                        </button>
+                        <button type="button" class="require-editor btn-duplicate w-8 h-8 bg-white hover:bg-blue-50 text-blue-600 rounded-lg border border-slate-200 shadow-sm transition-colors flex items-center justify-center text-xs" data-id="${ej.id}" title="Duplicar ejercicio con otro nombre">
+                            <i class="fa-regular fa-copy"></i>
+                        </button>
+                        <button type="button" class="require-editor btn-edit w-8 h-8 bg-white hover:bg-emerald-50 text-emerald-600 rounded-lg border border-slate-200 shadow-sm transition-colors flex items-center justify-center text-xs" data-id="${ej.id}" title="Editar ejercicio">
+                            <i class="fa-solid fa-pen"></i>
+                        </button>
+                        <button type="button" class="require-editor btn-del w-8 h-8 bg-white hover:bg-red-50 text-red-600 rounded-lg border border-slate-200 shadow-sm transition-colors flex items-center justify-center text-xs" data-id="${ej.id}" title="Eliminar ejercicio">
+                            <i class="fa-solid fa-trash"></i>
+                        </button>
+                    </div>
+                </td>
+            `;
+            tbody.appendChild(tr);
+        });
+        return;
+    }
+
+    contenedor.className = 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6';
+    contenedor.innerHTML = '';
     todosLosEjercicios.forEach(ej => {
         let color = ej.categoria === 'Táctico' ? 'bg-blue-500' : (ej.categoria === 'Físico' ? 'bg-emerald-500' : 'bg-amber-500');
         
@@ -321,11 +484,14 @@ function renderizar() {
                 ${ej.material ? `<p class="text-[11px] font-medium text-amber-700 bg-amber-50 px-2 py-1 rounded border border-amber-100 mb-2 truncate"><i class="fa-solid fa-bullseye mr-1"></i>${ej.material}</p>` : ''}
                 <p class="text-sm text-slate-500 line-clamp-3 mb-4 flex-1 whitespace-pre-wrap">${ej.descripcion}</p>
                 <div class="flex items-center gap-2 mt-auto">
-                    <button type="button" class="btn-export-video flex-1 py-2 px-3 bg-slate-800 hover:bg-slate-900 text-white rounded-lg text-sm font-medium transition-colors flex items-center justify-center gap-1.5" data-id="${ej.id}" title="Exportar ejercicio en vídeo ligero para compartir">
+                    <button type="button" class="btn-export-video flex-1 py-2 px-2.5 bg-slate-800 hover:bg-slate-900 text-white rounded-lg text-xs sm:text-sm font-medium transition-colors flex items-center justify-center gap-1.5" data-id="${ej.id}" title="Exportar ejercicio en vídeo ligero para compartir">
                         <i class="fa-solid fa-video"></i> Vídeo
                     </button>
-                    <button class="require-editor btn-edit flex-1 py-2 px-3 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded-lg text-sm font-medium transition-colors" data-id="${ej.id}">
-                        <i class="fa-solid fa-pen-to-square mr-1"></i> Editar
+                    <button type="button" class="require-editor btn-duplicate flex-1 py-2 px-2.5 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-lg text-xs sm:text-sm font-medium transition-colors flex items-center justify-center gap-1" data-id="${ej.id}" title="Duplicar ejercicio con otro nombre">
+                        <i class="fa-regular fa-copy"></i> Duplicar
+                    </button>
+                    <button type="button" class="require-editor btn-edit flex-1 py-2 px-2.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded-lg text-xs sm:text-sm font-medium transition-colors flex items-center justify-center gap-1" data-id="${ej.id}">
+                        <i class="fa-solid fa-pen-to-square"></i> Editar
                     </button>
                 </div>
             </div>

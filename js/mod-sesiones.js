@@ -7,6 +7,8 @@ import { exportarSesionPDF } from './components/pdf-sesion.js';
 
 export let todasLasSesiones = [];
 let unsubSesiones = null;
+let viewModeSesiones = localStorage.getItem('sesionesViewMode') || 'cards';
+let sesionesEventsBound = false;
 const contenedor = document.getElementById('lista-sesiones-container');
 
 function escapeHtml(text) {
@@ -119,6 +121,43 @@ function renderListaEjerciciosSesion(seleccionados = [], tiemposGuardados = {}) 
 
 export function initSesiones() {
     if (!auth.currentUser) return;
+
+    const btnViewCards = document.getElementById('btn-sesiones-view-cards');
+    const btnViewList = document.getElementById('btn-sesiones-view-list');
+
+    const updateViewButtons = () => {
+        if (!btnViewCards || !btnViewList) return;
+        if (viewModeSesiones === 'cards') {
+            btnViewCards.className = 'flex-1 sm:flex-none px-3 py-1.5 bg-white shadow-sm text-slate-800 rounded-md text-sm font-medium transition-all';
+            btnViewList.className = 'flex-1 sm:flex-none px-3 py-1.5 text-slate-500 hover:text-slate-700 rounded-md text-sm font-medium transition-all';
+        } else {
+            btnViewList.className = 'flex-1 sm:flex-none px-3 py-1.5 bg-white shadow-sm text-slate-800 rounded-md text-sm font-medium transition-all';
+            btnViewCards.className = 'flex-1 sm:flex-none px-3 py-1.5 text-slate-500 hover:text-slate-700 rounded-md text-sm font-medium transition-all';
+        }
+    };
+
+    updateViewButtons();
+
+    if (sesionesEventsBound) return;
+    sesionesEventsBound = true;
+
+    if (btnViewCards) {
+        btnViewCards.addEventListener('click', () => {
+            viewModeSesiones = 'cards';
+            localStorage.setItem('sesionesViewMode', 'cards');
+            updateViewButtons();
+            dibujarSesiones();
+        });
+    }
+
+    if (btnViewList) {
+        btnViewList.addEventListener('click', () => {
+            viewModeSesiones = 'list';
+            localStorage.setItem('sesionesViewMode', 'list');
+            updateViewButtons();
+            dibujarSesiones();
+        });
+    }
     
     // The subscription will be handled dynamically in renderizarSesiones()
     
@@ -259,20 +298,153 @@ export function renderizarSesiones() {
     }
 }
 
+function formatearFechaSesion(fecha) {
+    if (!fecha) return '-';
+    if (fecha.includes('-')) return fecha.split('-').reverse().join('/');
+    return fecha;
+}
+
+function bindSesionEvents(el, ses) {
+    el.querySelector('.btn-pdf-ses')?.addEventListener('click', async (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const btn = e.currentTarget;
+        const equipoNombre = todosLosEquipos.find(eq => eq.id === equipoIdActivo)?.nombre || '';
+        await exportarSesionPDF({
+            sesion: ses,
+            todosLosEjercicios,
+            todosLosJugadores,
+            equipoNombre,
+            triggerBtn: btn
+        });
+    });
+
+    el.querySelector('.btn-del-ses')?.addEventListener('click', async () => {
+        if (await confirmarAccion('¿Eliminar sesión de forma permanente?')) {
+            try {
+                await deleteDoc(doc(db, 'sesiones', ses.id));
+                mostrarNotificacion("Sesión eliminada");
+            } catch(err) {
+                mostrarNotificacion("Error al eliminar", true);
+            }
+        }
+    });
+
+    el.querySelector('.btn-edit-ses')?.addEventListener('click', () => {
+        document.getElementById('input-sesion-fecha').value = ses.fecha;
+        document.getElementById('input-sesion-objetivo').value = ses.objetivo;
+        document.getElementById('input-sesion-descripcion').value = ses.descripcion || '';
+        
+        // Build the lists with checked states and session-specific exercise durations
+        renderListaEjerciciosSesion(ses.ejercicios || [], ses.tiemposEjercicios || {});
+        
+        const jugadoresEquipo = todosLosJugadores.filter(j => j.equipoId === equipoIdActivo);
+        document.getElementById('sesion-jugadores-list').innerHTML = jugadoresEquipo.length > 0 
+            ? jugadoresEquipo.map(jug => {
+                const checked = (ses.asistencia || []).includes(jug.id) ? 'checked' : '';
+                return `<label><input type="checkbox" value="${jug.id}" class="chk-jug" ${checked}> #${jug.dorsal} ${jug.nombre}</label>`;
+              }).join('<br>')
+            : '<p class="text-sm text-slate-500">No hay jugadores en este equipo.</p>';
+
+        document.getElementById('form-sesion').dataset.editId = ses.id;
+        document.querySelector('#modal-sesion h3').innerText = "Editar Sesión";
+        document.getElementById('modal-sesion').classList.remove('hidden');
+    });
+}
+
 function dibujarSesiones() {
     const msgNoEquipo = document.getElementById('msg-no-equipo-sesion');
     const btnAddSesion = document.getElementById('btn-open-modal-sesion');
 
-    contenedor.classList.remove('hidden');
     if (msgNoEquipo) msgNoEquipo.classList.add('hidden');
     if (btnAddSesion) btnAddSesion.disabled = false;
 
     const sesionesEquipo = todasLasSesiones; // Ya filtradas por la query
 
-    contenedor.innerHTML = sesionesEquipo.length === 0 ? `<div class="col-span-full py-10 text-center text-slate-400">Sin sesiones planificadas para este equipo</div>` : '';
     const dashEntreno = document.getElementById('dash-proximo-entreno');
     if (dashEntreno) dashEntreno.innerText = sesionesEquipo.length > 0 ? sesionesEquipo[0].fecha : "Sin planificar";
     document.dispatchEvent(new Event('sesionesActualizadas'));
+
+    if (sesionesEquipo.length === 0) {
+        contenedor.className = 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6';
+        contenedor.innerHTML = `<div class="col-span-full py-10 text-center text-slate-400">Sin sesiones planificadas para este equipo</div>`;
+        return;
+    }
+
+    if (viewModeSesiones === 'list') {
+        contenedor.className = 'w-full overflow-x-auto pb-4';
+        contenedor.innerHTML = `
+            <div class="min-w-full inline-block align-middle">
+                <div class="overflow-hidden border border-slate-200 rounded-xl shadow-sm bg-white">
+                    <table class="min-w-full divide-y divide-slate-200 text-left text-sm text-slate-600">
+                        <thead class="bg-slate-50 text-slate-700 uppercase text-[11px] font-bold tracking-wider">
+                            <tr>
+                                <th scope="col" class="px-4 py-3">Fecha</th>
+                                <th scope="col" class="px-4 py-3">Objetivo / Descripción</th>
+                                <th scope="col" class="px-4 py-3 text-center">Ejercicios</th>
+                                <th scope="col" class="px-4 py-3 text-center">Duración</th>
+                                <th scope="col" class="px-4 py-3 text-center">Asistencia</th>
+                                <th scope="col" class="px-4 py-3 text-right">Acciones</th>
+                            </tr>
+                        </thead>
+                        <tbody id="table-sesiones-body" class="divide-y divide-slate-100 bg-white"></tbody>
+                    </table>
+                </div>
+            </div>
+        `;
+
+        const tbody = contenedor.querySelector('#table-sesiones-body');
+        sesionesEquipo.forEach(ses => {
+            const duracionTotal = calcularDuracionTotalSesion(ses);
+            const tr = document.createElement('tr');
+            tr.className = 'hover:bg-slate-50 transition-colors';
+            tr.innerHTML = `
+                <td class="px-4 py-3 whitespace-nowrap">
+                    <div class="font-bold text-slate-800 flex items-center gap-1.5">
+                        <i class="fa-regular fa-calendar text-slate-400 text-xs"></i> ${escapeHtml(formatearFechaSesion(ses.fecha))}
+                    </div>
+                </td>
+                <td class="px-4 py-3">
+                    <div class="font-bold text-slate-800 truncate max-w-[220px] sm:max-w-[320px]" title="${escapeHtml(ses.objetivo)}">${escapeHtml(ses.objetivo)}</div>
+                    ${ses.descripcion ? `<div class="text-xs text-slate-500 truncate max-w-[220px] sm:max-w-[320px]" title="${escapeHtml(ses.descripcion)}">${escapeHtml(ses.descripcion)}</div>` : ''}
+                </td>
+                <td class="px-4 py-3 text-center whitespace-nowrap">
+                    <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-700 border border-slate-200">
+                        <i class="fa-solid fa-clipboard-list text-slate-400"></i> ${ses.ejercicios?.length || 0}
+                    </span>
+                </td>
+                <td class="px-4 py-3 text-center whitespace-nowrap">
+                    <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-purple-50 text-purple-700 border border-purple-200">
+                        <i class="fa-regular fa-clock"></i> ${duracionTotal}m
+                    </span>
+                </td>
+                <td class="px-4 py-3 text-center whitespace-nowrap">
+                    <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-700 border border-slate-200">
+                        <i class="fa-solid fa-users text-slate-400"></i> ${ses.asistencia?.length || 0}
+                    </span>
+                </td>
+                <td class="px-4 py-3 text-right whitespace-nowrap">
+                    <div class="flex items-center justify-end gap-1.5">
+                        <button type="button" class="btn-pdf-ses px-2.5 h-8 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1 shadow-sm" title="Exportar sesión a PDF">
+                            <i class="fa-solid fa-file-pdf"></i> PDF
+                        </button>
+                        <button type="button" class="require-editor btn-edit-ses w-8 h-8 bg-white hover:bg-purple-50 text-purple-600 rounded-lg border border-slate-200 shadow-sm transition-colors flex items-center justify-center text-xs" data-id="${ses.id}" title="Editar Sesión">
+                            <i class="fa-solid fa-pen"></i>
+                        </button>
+                        <button type="button" class="require-editor btn-del-ses w-8 h-8 bg-white hover:bg-red-50 text-red-600 rounded-lg border border-slate-200 shadow-sm transition-colors flex items-center justify-center text-xs" data-id="${ses.id}" title="Eliminar Sesión">
+                            <i class="fa-solid fa-trash"></i>
+                        </button>
+                    </div>
+                </td>
+            `;
+            bindSesionEvents(tr, ses);
+            tbody.appendChild(tr);
+        });
+        return;
+    }
+
+    contenedor.className = 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6';
+    contenedor.innerHTML = '';
 
     sesionesEquipo.forEach(ses => {
         const duracionTotal = calcularDuracionTotalSesion(ses);
@@ -298,52 +470,7 @@ function dibujarSesiones() {
             </div>
         `;
         
-        card.querySelector('.btn-pdf-ses').addEventListener('click', async (e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            const btn = e.currentTarget;
-            const equipoNombre = todosLosEquipos.find(eq => eq.id === equipoIdActivo)?.nombre || '';
-            await exportarSesionPDF({
-                sesion: ses,
-                todosLosEjercicios,
-                todosLosJugadores,
-                equipoNombre,
-                triggerBtn: btn
-            });
-        });
-
-        card.querySelector('.btn-del-ses').addEventListener('click', async (e) => {
-            if (await confirmarAccion('¿Eliminar sesión de forma permanente?')) {
-                try {
-                    await deleteDoc(doc(db, 'sesiones', ses.id));
-                    mostrarNotificacion("Sesión eliminada");
-                } catch(err) {
-                    mostrarNotificacion("Error al eliminar", true);
-                }
-            }
-        });
-
-        card.querySelector('.btn-edit-ses').addEventListener('click', (e) => {
-            document.getElementById('input-sesion-fecha').value = ses.fecha;
-            document.getElementById('input-sesion-objetivo').value = ses.objetivo;
-            document.getElementById('input-sesion-descripcion').value = ses.descripcion || '';
-            
-            // Build the lists with checked states and session-specific exercise durations
-            renderListaEjerciciosSesion(ses.ejercicios || [], ses.tiemposEjercicios || {});
-            
-            const jugadoresEquipo = todosLosJugadores.filter(j => j.equipoId === equipoIdActivo);
-            document.getElementById('sesion-jugadores-list').innerHTML = jugadoresEquipo.length > 0 
-                ? jugadoresEquipo.map(jug => {
-                    const checked = (ses.asistencia || []).includes(jug.id) ? 'checked' : '';
-                    return `<label><input type="checkbox" value="${jug.id}" class="chk-jug" ${checked}> #${jug.dorsal} ${jug.nombre}</label>`;
-                  }).join('<br>')
-                : '<p class="text-sm text-slate-500">No hay jugadores en este equipo.</p>';
-
-            document.getElementById('form-sesion').dataset.editId = ses.id;
-            document.querySelector('#modal-sesion h3').innerText = "Editar Sesión";
-            document.getElementById('modal-sesion').classList.remove('hidden');
-        });
-
+        bindSesionEvents(card, ses);
         contenedor.appendChild(card);
     });
 }
