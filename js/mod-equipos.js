@@ -26,6 +26,7 @@ export function initEquipos() {
         todosLosEquipos.sort((a, b) => a.nombre.localeCompare(b.nombre));
         
         actualizarSelectEquipos();
+        document.dispatchEvent(new Event('equiposActualizados'));
     }, (err) => {  if(err.code !== 'permission-denied' || auth.currentUser) console.error(err); });
 
     const closeModEq = bindModal('modal-equipo', 'btn-open-modal-equipo', 'btn-close-modal-equipo', 'btn-cancel-modal-equipo', () => {
@@ -61,6 +62,9 @@ export function initEquipos() {
                 const uid = auth.currentUser.uid;
                 data.miembros = [uid];
                 data.roles = { [uid]: 'admin' };
+                if (auth.currentUser.displayName) {
+                    data.nombresMiembros = { [uid]: auth.currentUser.displayName };
+                }
                 data.createdAt = Date.now();
                 const docRef = await addDoc(collection(db, 'equipos'), data); 
                 mostrarNotificacion("Equipo añadido"); 

@@ -33,6 +33,18 @@
         "configAccionesRival": {
           "type": "array",
           "description": "Configuración de acciones rivales"
+        },
+        "miembros": {
+          "type": "array",
+          "description": "Lista de UIDs de miembros del equipo"
+        },
+        "roles": {
+          "type": "object",
+          "description": "Mapa de UID a rol (admin, editor, viewer)"
+        },
+        "nombresMiembros": {
+          "type": "object",
+          "description": "Mapa de UID a nombre descriptivo asignado a cada miembro"
         }
       },
       "required": ["ownerId", "nombre"]
