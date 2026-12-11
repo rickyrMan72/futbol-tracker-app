@@ -159,21 +159,30 @@ async function calcularDatosGlobales(equipoId) {
 
     // Inicializar mapa global por jugador de la plantilla
     const jugadoresMap = {};
+    let totalSancionesEquipo = 0;
     jugadoresEquipo.forEach(j => {
         const asistSesiones = sesionesEquipo.reduce((acc, ses) => {
             return acc + (Array.isArray(ses.asistencia) && ses.asistencia.includes(j.id) ? 1 : 0);
         }, 0);
+        const estadoJug = j.estado || 'Disponible';
+        const vecesSancionado = Number(j.sancionesCount ?? (estadoJug === 'Sancionado' ? 1 : 0)) || 0;
+        totalSancionesEquipo += vecesSancionado;
+
         jugadoresMap[j.id] = {
             id: j.id,
             nombre: j.nombre || 'Jugador',
             dorsal: j.dorsal ?? '',
             posicion: j.posicion || 'Sin pos.',
-            estado: j.estado || 'Disponible',
+            estado: estadoJug,
             foto: j.foto || '',
             convocatorias: 0,
             desconvocatorias: 0,
             partidosEvaluadosConv: 0,
             partidosDesconvocados: [],
+            vecesSancionado,
+            partidosPerdidosSancion: 0,
+            partidosPerdidosLesion: 0,
+            partidosSancionados: [],
             jugados: 0,
             titularidades: 0,
             suplencias: 0,
@@ -219,6 +228,8 @@ async function calcularDatosGlobales(equipoId) {
         rojas: 0,
         amarillasRival: 0,
         rojasRival: 0,
+        totalSanciones: totalSancionesEquipo,
+        partidosPerdidosSancion: 0,
         recuperaciones: 0,
         perdidas: 0,
         pasesCorrectos: 0,
@@ -439,9 +450,11 @@ async function calcularDatosGlobales(equipoId) {
             if (ef.jugadorId) convocadosSet.add(ef.jugadorId);
             if (ef.jugadorEntraId) convocadosSet.add(ef.jugadorEntraId);
         });
+        const sancionadosSet = new Set((par.sancionados || []).filter(Boolean));
+        const lesionadosSet = new Set((par.lesionados || []).filter(Boolean));
 
-        // Solo contabilizar partidos que tengan convocatoria registrada (para no falsear partidos sin convocatoria creada)
-        if (convocadosSet.size === 0) return;
+        // Solo contabilizar partidos que tengan convocatoria o bajas registradas
+        if (convocadosSet.size === 0 && sancionadosSet.size === 0 && lesionadosSet.size === 0) return;
 
         resumen.partidosConConvocatoria++;
         let convActivosEnPartido = 0;
@@ -453,12 +466,28 @@ async function calcularDatosGlobales(equipoId) {
                 jm.convocatorias++;
                 convActivosEnPartido++;
             } else {
+                const motivo = sancionadosSet.has(jug.id)
+                    ? 'Sancionado'
+                    : (lesionadosSet.has(jug.id) ? 'Lesionado' : 'Desconvocado');
+                if (motivo === 'Sancionado') {
+                    jm.partidosPerdidosSancion++;
+                    resumen.partidosPerdidosSancion++;
+                    jm.partidosSancionados.push({
+                        partidoId: par.id,
+                        fecha: par.fecha || '',
+                        rival: par.rival || 'Rival',
+                        esLocal: par.esLocal !== false
+                    });
+                } else if (motivo === 'Lesionado') {
+                    jm.partidosPerdidosLesion++;
+                }
                 jm.desconvocatorias++;
                 jm.partidosDesconvocados.push({
                     partidoId: par.id,
                     fecha: par.fecha || '',
                     rival: par.rival || 'Rival',
-                    esLocal: par.esLocal !== false
+                    esLocal: par.esLocal !== false,
+                    motivo
                 });
             }
         });
@@ -474,8 +503,10 @@ async function calcularDatosGlobales(equipoId) {
         const valMedia = jm.jugados > 0 ? Number((jm.valoracionTotal / jm.jugados).toFixed(1)) : null;
         const pctDesc = jm.partidosEvaluadosConv > 0 ? Math.round((jm.desconvocatorias / jm.partidosEvaluadosConv) * 100) : 0;
         const desconvOrdenadosRecientes = [...jm.partidosDesconvocados].sort((a, b) => (b.fecha || '').localeCompare(a.fecha || ''));
+        const vecesSancAjustado = Math.max(jm.vecesSancionado, jm.partidosPerdidosSancion > 0 ? 1 : 0);
         return {
             ...jm,
+            vecesSancionado: vecesSancAjustado,
             valoracionMedia: valMedia,
             pctDesconvocado: pctDesc,
             partidosDesconvocados: desconvOrdenadosRecientes,
@@ -483,6 +514,8 @@ async function calcularDatosGlobales(equipoId) {
             tirosTotales: jm.tirosPuerta + jm.tirosFuera
         };
     });
+
+    resumen.totalSanciones = jugadoresLista.reduce((acc, jm) => acc + jm.vecesSancionado, 0);
 
     return {
         equipoObj,
@@ -644,7 +677,7 @@ function renderContenidoCompleto(data) {
                     <span class="text-xs font-semibold text-slate-500">asistencia (${r.totalSesiones} sesiones)</span>
                 </div>
                 <div class="mt-2 text-xs text-slate-500 tabular-nums">
-                    Tarjetas: <span class="font-semibold text-amber-700">${r.amarillas}A</span> / <span class="font-semibold text-rose-600">${r.rojas}R</span> · Media conv.: <span class="font-semibold text-slate-700">${r.mediaConvocadosPorPartido || '—'}</span>
+                    Tarjetas: <span class="font-semibold text-amber-700">${r.amarillas}A</span> / <span class="font-semibold text-rose-600">${r.rojas}R</span> · Sanc.: <span class="font-semibold text-purple-700">${r.totalSanciones} (${r.partidosPerdidosSancion} PJ)</span>
                 </div>
             </div>
         </div>
@@ -870,6 +903,7 @@ function renderTablaDesconvocados(data) {
                     <th class="px-4 py-3 font-semibold">Jugador</th>
                     <th class="px-4 py-3 font-semibold">Estado</th>
                     <th class="px-4 py-3 font-semibold text-right">Desconvocado</th>
+                    <th class="px-4 py-3 font-semibold text-center" title="Veces sancionado y partidos perdidos por sanción">Sanciones</th>
                     <th class="px-4 py-3 font-semibold text-right">Convocado</th>
                     <th class="px-4 py-3 font-semibold text-right">% Ausencia</th>
                     <th class="px-4 py-3 font-semibold">Última desconvocatoria</th>
@@ -881,15 +915,26 @@ function renderTablaDesconvocados(data) {
                     const barPct = Math.round((j.desconvocatorias / maxDesc) * 100);
                     const estadoCls = j.estado === 'Lesionado'
                         ? 'text-rose-700'
-                        : (j.estado === 'Tocado' ? 'text-amber-700' : 'text-emerald-700');
+                        : (j.estado === 'Sancionado'
+                            ? 'text-purple-700 font-semibold'
+                            : (j.estado === 'Tocado' ? 'text-amber-700' : 'text-emerald-700'));
                     const estadoIcon = j.estado === 'Lesionado'
                         ? 'fa-truck-medical'
-                        : (j.estado === 'Tocado' ? 'fa-bandage' : 'fa-circle-check');
+                        : (j.estado === 'Sancionado'
+                            ? 'fa-ban'
+                            : (j.estado === 'Tocado' ? 'fa-bandage' : 'fa-circle-check'));
 
                     const ultima = j.partidosDesconvocados[0];
+                    const ultimaMotivoTxt = ultima && ultima.motivo && ultima.motivo !== 'Desconvocado'
+                        ? ` (${ultima.motivo})`
+                        : '';
                     const ultimaTxt = ultima
-                        ? `${formatFechaCorta(ultima.fecha)} · ${ultima.esLocal ? 'vs' : '@'} ${escapeHtml(ultima.rival)}`
+                        ? `${formatFechaCorta(ultima.fecha)} · ${ultima.esLocal ? 'vs' : '@'} ${escapeHtml(ultima.rival)}${ultimaMotivoTxt}`
                         : 'Pleno de convocatorias';
+
+                    const sancText = (j.vecesSancionado > 0 || j.partidosPerdidosSancion > 0)
+                        ? `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-purple-50 text-purple-800 border border-purple-200 text-[11px] font-bold" title="${j.vecesSancionado} veces sancionado · ${j.partidosPerdidosSancion} partidos perdidos por sanción">${j.vecesSancionado}x · ${j.partidosPerdidosSancion} PJ</span>`
+                        : '<span class="text-slate-300 text-xs">—</span>';
 
                     const isExpanded = expandedDescPlayers.has(j.id);
 
@@ -919,6 +964,9 @@ function renderTablaDesconvocados(data) {
                                     <span class="font-black text-base ${j.desconvocatorias > 0 ? 'text-rose-600' : 'text-emerald-600'}">${j.desconvocatorias}</span>
                                 </div>
                             </td>
+                            <td class="px-4 py-3 text-center whitespace-nowrap">
+                                ${sancText}
+                            </td>
                             <td class="px-4 py-3 text-right text-slate-600 font-medium">
                                 ${j.convocatorias} / ${j.partidosEvaluadosConv}
                             </td>
@@ -940,12 +988,15 @@ function renderTablaDesconvocados(data) {
 
                     const detailHtml = (isExpanded && j.desconvocatorias > 0) ? `
                         <tr class="bg-slate-50/70">
-                            <td colspan="8" class="px-6 py-3 border-t border-slate-100">
+                            <td colspan="9" class="px-6 py-3 border-t border-slate-100">
                                 <div class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-1.5">Partidos en los que no fue convocado (${j.desconvocatorias})</div>
                                 <div class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-700">
-                                    ${j.partidosDesconvocados.map(pd => `
-                                        <span>${formatFechaCorta(pd.fecha)} · <span class="font-semibold">${pd.esLocal ? 'vs' : '@'} ${escapeHtml(pd.rival)}</span></span>
-                                    `).join('<span class="text-slate-300">|</span>')}
+                                    ${j.partidosDesconvocados.map(pd => {
+                                        const motivoBadge = pd.motivo === 'Sancionado'
+                                            ? '<span class="ml-1 text-[10px] font-bold text-purple-700">(Sanción)</span>'
+                                            : (pd.motivo === 'Lesionado' ? '<span class="ml-1 text-[10px] font-bold text-rose-600">(Lesión)</span>' : '');
+                                        return `<span>${formatFechaCorta(pd.fecha)} · <span class="font-semibold">${pd.esLocal ? 'vs' : '@'} ${escapeHtml(pd.rival)}</span>${motivoBadge}</span>`;
+                                    }).join('<span class="text-slate-300">|</span>')}
                                 </div>
                             </td>
                         </tr>
@@ -993,6 +1044,7 @@ function getPlantillaOrdenada(data) {
             case 'tirosPuerta': return j.tirosPuerta;
             case 'paradas': return j.paradas;
             case 'amarillas': return j.amarillas + j.rojas * 3;
+            case 'sanciones': return j.partidosPerdidosSancion * 100 + j.vecesSancionado;
             case 'asistSesionesPct': return j.asistSesionesPct ?? -1;
             case 'valoracionMedia': return j.valoracionMedia ?? -9999;
             default: return j.jugados;
@@ -1049,6 +1101,7 @@ function renderTablaPlantillaGlobal(data) {
                     ${thSort('tirosPuerta', 'Tiros', 'text-center', 'Tiros a puerta / totales')}
                     ${thSort('paradas', 'Paradas', 'text-center', 'Paradas realizadas')}
                     ${thSort('amarillas', 'Tarj.', 'text-center', 'Tarjetas amarillas / rojas')}
+                    ${thSort('sanciones', 'Sanc. (V/PJ)', 'text-center', 'Veces sancionado / Partidos perdidos por sanción')}
                     ${thSort('asistSesionesPct', 'Entrenos', 'text-center', 'Asistencia a entrenamientos')}
                     ${thSort('valoracionMedia', 'Val. Media', 'text-right', 'Valoración media por partido')}
                 </tr>
@@ -1064,6 +1117,7 @@ function renderTablaPlantillaGlobal(data) {
                     const entrenosTxt = j.asistSesionesPct !== null
                         ? `${j.asistSesiones}/${j.totalSesiones} (${j.asistSesionesPct}%)`
                         : '—';
+                    const hasSanc = j.vecesSancionado > 0 || j.partidosPerdidosSancion > 0;
 
                     return `
                         <tr class="hover:bg-slate-50/80 transition-colors">
@@ -1088,6 +1142,11 @@ function renderTablaPlantillaGlobal(data) {
                                 <span class="${j.amarillas > 0 ? 'text-amber-600 font-bold' : 'text-slate-300'}">${j.amarillas}</span>
                                 <span class="text-slate-300">/</span>
                                 <span class="${j.rojas > 0 ? 'text-rose-600 font-bold' : 'text-slate-300'}">${j.rojas}</span>
+                            </td>
+                            <td class="px-3 py-2.5 text-center" title="${j.vecesSancionado} veces sancionado · ${j.partidosPerdidosSancion} partidos perdidos por sanción">
+                                ${hasSanc
+                                    ? `<span class="font-bold text-purple-700">${j.vecesSancionado}</span> <span class="text-slate-300">/</span> <span class="font-semibold text-purple-600">${j.partidosPerdidosSancion} PJ</span>`
+                                    : '<span class="text-slate-300">0 / 0</span>'}
                             </td>
                             <td class="px-3 py-2.5 text-center text-slate-600">${entrenosTxt}</td>
                             <td class="px-3 py-2.5 text-right ${valCls}">${valStr}</td>
@@ -1261,6 +1320,7 @@ function exportarEstadisticasCSV() {
     if (precisionPasePct !== '') addRow('Precisión de pase (%)', `${precisionPasePct}%`);
     addRow('Tarjetas amarillas (propias / rival)', `${r.amarillas} / ${r.amarillasRival}`);
     addRow('Tarjetas rojas (propias / rival)', `${r.rojas} / ${r.rojasRival}`);
+    addRow('Total sanciones / Partidos perdidos por sanción', `${r.totalSanciones} / ${r.partidosPerdidosSancion}`);
     addRow('Sesiones de entrenamiento', r.totalSesiones);
     addRow('Asistencia media entrenamientos (%)', r.asistenciaMediaSesionesPct !== null ? `${r.asistenciaMediaSesionesPct}%` : '-');
     addRow('Partidos con convocatoria registrada', r.partidosConConvocatoria);
@@ -1275,12 +1335,12 @@ function exportarEstadisticasCSV() {
 
     const listaDesc = getDesconvocadosFiltrados(data);
     addRow(`LISTA COMPLETA DE DESCONVOCADOS (${alcanceTexto})`);
-    addRow('#', 'Dorsal', 'Jugador', 'Posición', 'Estado', 'Desconvocatorias', 'Convocatorias', 'Partidos Evaluados', '% Ausencia', 'Última Desconvocatoria', 'Detalle de Partidos Desconvocado');
+    addRow('#', 'Dorsal', 'Jugador', 'Posición', 'Estado', 'Desconvocatorias', 'Veces Sancionado', 'Part. Perdidos Sanción', 'Convocatorias', 'Partidos Evaluados', '% Ausencia', 'Última Desconvocatoria', 'Detalle de Partidos Desconvocado');
     listaDesc.forEach((j, idx) => {
         const ultima = j.partidosDesconvocados[0];
-        const ultimaTxt = ultima ? `${formatFechaCorta(ultima.fecha)} ${ultima.esLocal ? 'vs' : '@'} ${ultima.rival}` : 'Pleno de convocatorias';
+        const ultimaTxt = ultima ? `${formatFechaCorta(ultima.fecha)} ${ultima.esLocal ? 'vs' : '@'} ${ultima.rival}${ultima.motivo && ultima.motivo !== 'Desconvocado' ? ` (${ultima.motivo})` : ''}` : 'Pleno de convocatorias';
         const detalleTxt = j.partidosDesconvocados.length > 0
-            ? j.partidosDesconvocados.map(pd => `${formatFechaCorta(pd.fecha)} ${pd.esLocal ? 'vs' : '@'} ${pd.rival}`).join(' | ')
+            ? j.partidosDesconvocados.map(pd => `${formatFechaCorta(pd.fecha)} ${pd.esLocal ? 'vs' : '@'} ${pd.rival}${pd.motivo && pd.motivo !== 'Desconvocado' ? ` (${pd.motivo})` : ''}`).join(' | ')
             : 'Ninguno';
         addRow(
             idx + 1,
@@ -1289,6 +1349,8 @@ function exportarEstadisticasCSV() {
             j.posicion,
             j.estado,
             j.desconvocatorias,
+            j.vecesSancionado,
+            j.partidosPerdidosSancion,
             j.convocatorias,
             j.partidosEvaluadosConv,
             `${j.pctDesconvocado}%`,
@@ -1300,7 +1362,7 @@ function exportarEstadisticasCSV() {
 
     const listaPlantilla = getPlantillaOrdenada(data);
     addRow('RENDIMIENTO GLOBAL DE LA PLANTILLA');
-    addRow('Dorsal', 'Jugador', 'Posición', 'Estado', 'PJ', 'Titularidades', 'Suplencias', 'Desconvocatorias', 'Minutos', 'Goles', 'Asistencias', 'Tiros a Puerta', 'Tiros Totales', 'Paradas', 'Faltas Recibidas', 'Faltas Cometidas', 'Amarillas', 'Rojas', 'Entrenos Asistidos', 'Total Entrenos', '% Entrenos', 'Valoración Media');
+    addRow('Dorsal', 'Jugador', 'Posición', 'Estado', 'PJ', 'Titularidades', 'Suplencias', 'Desconvocatorias', 'Veces Sancionado', 'Part. Perdidos Sanción', 'Minutos', 'Goles', 'Asistencias', 'Tiros a Puerta', 'Tiros Totales', 'Paradas', 'Faltas Recibidas', 'Faltas Cometidas', 'Amarillas', 'Rojas', 'Entrenos Asistidos', 'Total Entrenos', '% Entrenos', 'Valoración Media');
     listaPlantilla.forEach(j => {
         addRow(
             j.dorsal || '-',
@@ -1311,6 +1373,8 @@ function exportarEstadisticasCSV() {
             j.titularidades,
             j.suplencias,
             j.desconvocatorias,
+            j.vecesSancionado,
+            j.partidosPerdidosSancion,
             j.minutos,
             j.goles,
             j.asistencias,
@@ -1434,16 +1498,20 @@ function buildEstadisticasPdfElement(data) {
     ].filter(Boolean);
 
     const filasDescHtml = listaDesc.length === 0
-        ? `<tr><td colspan="7" style="padding: 18px; text-align: center; color: #94a3b8;">No hay jugadores que coincidan con los filtros actuales.</td></tr>`
+        ? `<tr><td colspan="8" style="padding: 18px; text-align: center; color: #94a3b8;">No hay jugadores que coincidan con los filtros actuales.</td></tr>`
         : listaDesc.map((j, idx) => {
             const ultima = j.partidosDesconvocados[0];
+            const ultimaMotivo = ultima && ultima.motivo && ultima.motivo !== 'Desconvocado' ? ` (${ultima.motivo})` : '';
             const ultimaTxt = ultima
-                ? `${formatFechaCorta(ultima.fecha)} · ${ultima.esLocal ? 'vs' : '@'} ${escapeHtml(ultima.rival)}`
+                ? `${formatFechaCorta(ultima.fecha)} · ${ultima.esLocal ? 'vs' : '@'} ${escapeHtml(ultima.rival)}${ultimaMotivo}`
                 : 'Pleno de convocatorias';
             const partidosTxt = j.partidosDesconvocados.length > 0
-                ? j.partidosDesconvocados.map(pd => `${formatFechaCorta(pd.fecha)} (${pd.esLocal ? 'vs' : '@'} ${escapeHtml(pd.rival)})`).join(', ')
+                ? j.partidosDesconvocados.map(pd => `${formatFechaCorta(pd.fecha)} (${pd.esLocal ? 'vs' : '@'} ${escapeHtml(pd.rival)}${pd.motivo && pd.motivo !== 'Desconvocado' ? ` · ${pd.motivo}` : ''})`).join(', ')
                 : '—';
             const colorDesc = j.desconvocatorias > 0 ? '#e11d48' : '#059669';
+            const sancPdf = (j.vecesSancionado > 0 || j.partidosPerdidosSancion > 0)
+                ? `<span style="color: #7e22ce; font-weight: 700;">${j.vecesSancionado}x (${j.partidosPerdidosSancion} PJ)</span>`
+                : '<span style="color: #cbd5e1;">—</span>';
 
             return `
                 <tr class="pdf-avoid-break" style="border-bottom: 1px solid #f1f5f9; break-inside: avoid; page-break-inside: avoid;">
@@ -1452,8 +1520,9 @@ function buildEstadisticasPdfElement(data) {
                         <div style="font-weight: 700; color: #1e293b;">#${escapeHtml(j.dorsal || '-')} ${escapeHtml(j.nombre)}</div>
                         <div style="font-size: 9px; color: #64748b;">${escapeHtml(j.posicion)}</div>
                     </td>
-                    <td style="padding: 7px 6px; font-size: 10px; color: #334155;">${escapeHtml(j.estado)}</td>
+                    <td style="padding: 7px 6px; font-size: 10px; color: ${j.estado === 'Sancionado' ? '#7e22ce' : '#334155'}; font-weight: ${j.estado === 'Sancionado' ? '700' : '400'};">${escapeHtml(j.estado)}</td>
                     <td style="padding: 7px 8px; text-align: right; font-weight: 900; font-size: 13px; color: ${colorDesc};">${j.desconvocatorias}</td>
+                    <td style="padding: 7px 8px; text-align: center; font-size: 10px;">${sancPdf}</td>
                     <td style="padding: 7px 8px; text-align: right; color: #475569; font-weight: 600;">${j.convocatorias} / ${j.partidosEvaluadosConv}</td>
                     <td style="padding: 7px 8px; text-align: right; font-weight: 700; color: #334155;">${j.pctDesconvocado}%</td>
                     <td style="padding: 7px 8px; font-size: 10px; color: #475569;">
@@ -1466,7 +1535,7 @@ function buildEstadisticasPdfElement(data) {
 
     const listaPlantilla = getPlantillaOrdenada(data);
     const filasPlantillaHtml = listaPlantilla.length === 0
-        ? `<tr><td colspan="12" style="padding: 18px; text-align: center; color: #94a3b8;">No hay jugadores que coincidan con el filtro.</td></tr>`
+        ? `<tr><td colspan="13" style="padding: 18px; text-align: center; color: #94a3b8;">No hay jugadores que coincidan con el filtro.</td></tr>`
         : listaPlantilla.map(j => {
             const valStr = j.valoracionMedia !== null
                 ? (j.valoracionMedia > 0 ? `+${j.valoracionMedia.toFixed(1)}` : j.valoracionMedia.toFixed(1))
@@ -1477,6 +1546,7 @@ function buildEstadisticasPdfElement(data) {
             const entrenosTxt = j.asistSesionesPct !== null
                 ? `${j.asistSesiones}/${j.totalSesiones} (${j.asistSesionesPct}%)`
                 : '—';
+            const hasSanc = j.vecesSancionado > 0 || j.partidosPerdidosSancion > 0;
 
             return `
                 <tr class="pdf-avoid-break" style="border-bottom: 1px solid #f1f5f9; break-inside: avoid; page-break-inside: avoid;">
@@ -1494,6 +1564,7 @@ function buildEstadisticasPdfElement(data) {
                     <td style="padding: 6px 5px; text-align: center; color: #475569;">${j.tirosPuerta}/${j.tirosTotales}</td>
                     <td style="padding: 6px 5px; text-align: center; font-weight: 600; color: ${j.paradas > 0 ? '#059669' : '#94a3b8'};">${j.paradas}</td>
                     <td style="padding: 6px 5px; text-align: center; color: #475569;">${j.amarillas}/${j.rojas}</td>
+                    <td style="padding: 6px 5px; text-align: center; font-weight: ${hasSanc ? '700' : '400'}; color: ${hasSanc ? '#7e22ce' : '#94a3b8'};">${j.vecesSancionado}/${j.partidosPerdidosSancion}</td>
                     <td style="padding: 6px 5px; text-align: center; color: #475569; font-size: 9px;">${entrenosTxt}</td>
                     <td style="padding: 6px 8px; text-align: right; font-weight: 800; color: ${valColor};">${valStr}</td>
                 </tr>
@@ -1550,7 +1621,7 @@ function buildEstadisticasPdfElement(data) {
                 <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px;">
                     <div style="font-size: 10px; font-weight: 700; color: #64748b; text-transform: uppercase;">Disciplina y Entrenos</div>
                     <div style="font-size: 18px; font-weight: 900; color: #0f172a; margin-top: 4px;">${r.asistenciaMediaSesionesPct !== null ? `${r.asistenciaMediaSesionesPct}%` : '—'} <span style="font-size: 11px; font-weight: 600; color: #64748b;">asist.</span></div>
-                    <div style="font-size: 10px; color: #475569; margin-top: 3px;">Tarj: ${r.amarillas}A / ${r.rojas}R · Conv: ${r.mediaConvocadosPorPartido || '—'}</div>
+                    <div style="font-size: 10px; color: #475569; margin-top: 3px;">Tarj: ${r.amarillas}A / ${r.rojas}R · Sanc: ${r.totalSanciones} (${r.partidosPerdidosSancion} PJ)</div>
                 </div>
             </div>
 
@@ -1616,6 +1687,7 @@ function buildEstadisticasPdfElement(data) {
                             <th style="padding: 8px;">Jugador</th>
                             <th style="padding: 8px;">Estado</th>
                             <th style="padding: 8px; text-align: right;">Desconv.</th>
+                            <th style="padding: 8px; text-align: center;">Sanc.</th>
                             <th style="padding: 8px; text-align: right;">Conv.</th>
                             <th style="padding: 8px; text-align: right;">% Aus.</th>
                             <th style="padding: 8px;">Última / Partidos</th>
@@ -1633,7 +1705,7 @@ function buildEstadisticasPdfElement(data) {
             <div style="border-bottom: 2px solid #e2e8f0; padding-bottom: 6px; margin-bottom: 10px; display: flex; justify-content: space-between; align-items: flex-end;">
                 <div>
                     <h3 style="font-size: 15px; font-weight: 800; color: #0f172a; margin: 0;">Rendimiento Global de la Plantilla</h3>
-                    <p style="font-size: 10px; color: #64748b; margin: 3px 0 0 0;">Acumulado individual de participación, producción ofensiva, disciplina, entrenamientos y valoración media.</p>
+                    <p style="font-size: 10px; color: #64748b; margin: 3px 0 0 0;">Acumulado individual de participación, producción ofensiva, disciplina, sanciones (veces / PJ perdidos), entrenamientos y valoración media.</p>
                 </div>
                 <span style="font-size: 10px; font-weight: 700; color: #475569;">${listaPlantilla.length} jugador${listaPlantilla.length === 1 ? '' : 'es'}</span>
             </div>
@@ -1652,6 +1724,7 @@ function buildEstadisticasPdfElement(data) {
                             <th style="padding: 7px 5px; text-align: center;">Tiros</th>
                             <th style="padding: 7px 5px; text-align: center;">Par</th>
                             <th style="padding: 7px 5px; text-align: center;">A/R</th>
+                            <th style="padding: 7px 5px; text-align: center;">Sanc</th>
                             <th style="padding: 7px 5px; text-align: center;">Entrenos</th>
                             <th style="padding: 7px 8px; text-align: right;">Val.</th>
                         </tr>

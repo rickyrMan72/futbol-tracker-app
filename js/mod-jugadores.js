@@ -133,6 +133,8 @@ async function cargarYRenderizarStatsJugador(jug) {
             alertaTarjetas = `<span class="px-2 py-0.5 bg-amber-100 text-amber-800 rounded-full text-[10px] font-bold">Ciclo cumplido (${Math.floor(t.amarillas / 5)})</span>`;
         }
 
+        const vecesSancionadoJugador = Number(jug.sancionesCount ?? (jug.estado === 'Sancionado' ? 1 : 0)) || 0;
+
         // Filas historial (más recientes primero en la tabla)
         const histDesc = [...hist].reverse();
         const filasHistorialHtml = histDesc.length === 0 ? `
@@ -145,7 +147,9 @@ async function cargarYRenderizarStatsJugador(jug) {
                 ? '<span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-bold text-[10px]">Titular</span>'
                 : (h.rol === 'Suplente'
                     ? '<span class="px-2 py-0.5 rounded bg-blue-100 text-blue-800 font-semibold text-[10px]">Suplente</span>'
-                    : '<span class="px-2 py-0.5 rounded bg-slate-100 text-slate-500 text-[10px]">Convocado</span>');
+                    : (h.rol === 'Sancionado'
+                        ? '<span class="px-2 py-0.5 rounded bg-purple-100 text-purple-800 font-bold text-[10px]">Sancionado</span>'
+                        : '<span class="px-2 py-0.5 rounded bg-slate-100 text-slate-500 text-[10px]">Convocado</span>'));
 
             const aporte = esPortero
                 ? `<span class="font-bold text-emerald-700" title="Paradas"><i class="fa-solid fa-hand mr-0.5 text-[10px]"></i>${h.paradas}</span> <span class="text-slate-400 text-[11px] ml-1">(${h.golesEncajados} enc.)</span>`
@@ -252,6 +256,8 @@ async function cargarYRenderizarStatsJugador(jug) {
                     ${statItemHTML('Faltas cometidas', 'fa-gavel', 'text-amber-600', t.faltasCometidas)}
                     ${statItemHTML('T. Amarillas', 'fa-square', 'text-amber-400', t.amarillas)}
                     ${statItemHTML('T. Rojas', 'fa-square', 'text-rose-600', t.rojas)}
+                    ${statItemHTML('Veces sancionado', 'fa-ban', 'text-purple-600', vecesSancionadoJugador)}
+                    ${statItemHTML('Part. perdidos sanción', 'fa-calendar-xmark', 'text-purple-700', t.partidosPerdidosSancion || 0)}
                 </div>
             </div>
 
@@ -475,10 +481,21 @@ export function abrirFichaJugador(jug, tabInicial = 'perfil') {
     const tabsNav = document.getElementById('jugador-modal-tabs');
     if (tabsNav) tabsNav.classList.remove('hidden');
 
+    const estadoActualJug = jug.estado || 'Disponible';
+    const sancionesActualJug = Number(jug.sancionesCount ?? (estadoActualJug === 'Sancionado' ? 1 : 0)) || 0;
+
     document.getElementById('input-jugador-nombre').value = jug.nombre || '';
     document.getElementById('input-jugador-posicion').value = jug.posicion || 'Delantero';
     document.getElementById('input-jugador-dorsal').value = jug.dorsal ?? '';
-    document.getElementById('input-jugador-estado').value = jug.estado || 'Disponible';
+    document.getElementById('input-jugador-estado').value = estadoActualJug;
+    const inputSanciones = document.getElementById('input-jugador-sanciones');
+    if (inputSanciones) inputSanciones.value = sancionesActualJug;
+
+    const formJug = document.getElementById('form-jugador');
+    if (formJug) {
+        formJug.dataset.prevEstado = estadoActualJug;
+        formJug.dataset.baseSanciones = String(sancionesActualJug);
+    }
     
     const stats = jug.stats || { media: 50, ritmo: 50, tiro: 50, pase: 50, regate: 50, defensa: 50, fisico: 50 };
     document.getElementById('input-jugador-media').value = stats.media ?? 50;
@@ -586,10 +603,21 @@ export function initJugadores() {
         });
     }
 
+    const resetTrackingSanciones = () => {
+        const formJug = document.getElementById('form-jugador');
+        const inputSanc = document.getElementById('input-jugador-sanciones');
+        if (inputSanc) inputSanc.value = 0;
+        if (formJug) {
+            formJug.dataset.prevEstado = 'Disponible';
+            formJug.dataset.baseSanciones = '0';
+        }
+    };
+
     const closeModJug = bindModal('modal-jugador', 'btn-open-modal-jugador', 'btn-close-modal-jugador', 'btn-cancel-modal-jugador', () => {
         jugadorActivoModal = null;
         statsCargadasJugadorId = null;
         document.getElementById('form-jugador').reset();
+        resetTrackingSanciones();
         document.getElementById('input-jugador-foto-base64').value = "";
         document.getElementById('preview-jugador-foto').src = "";
         document.getElementById('preview-jugador-foto').classList.add('hidden');
@@ -606,6 +634,20 @@ export function initJugadores() {
             jugadorEvolucionChartInstance = null;
         }
     });
+
+    const selectEstadoJug = document.getElementById('input-jugador-estado');
+    if (selectEstadoJug) {
+        selectEstadoJug.addEventListener('change', () => {
+            const formJug = document.getElementById('form-jugador');
+            const inputSanc = document.getElementById('input-jugador-sanciones');
+            if (!formJug || !inputSanc) return;
+            const prevEstado = formJug.dataset.prevEstado || 'Disponible';
+            const baseSanc = Math.max(0, parseInt(formJug.dataset.baseSanciones || '0', 10) || 0);
+            if (prevEstado !== 'Sancionado') {
+                inputSanc.value = selectEstadoJug.value === 'Sancionado' ? baseSanc + 1 : baseSanc;
+            }
+        });
+    }
 
     // Actualización en tiempo real del gráfico radar cuando se modifican los atributos
     ['input-jugador-ritmo', 'input-jugador-tiro', 'input-jugador-pase', 'input-jugador-regate', 'input-jugador-defensa', 'input-jugador-fisico'].forEach(id => {
@@ -659,6 +701,7 @@ export function initJugadores() {
         cambiarTabFichaJugador('perfil');
 
         document.getElementById('form-jugador').reset();
+        resetTrackingSanciones();
         document.getElementById('input-jugador-foto-base64').value = "";
         document.getElementById('preview-jugador-foto').src = "";
         document.getElementById('preview-jugador-foto').classList.add('hidden');
@@ -675,11 +718,15 @@ export function initJugadores() {
             return;
         }
 
+        const estadoSel = document.getElementById('input-jugador-estado').value;
+        const sancionesVal = Math.max(0, parseInt(document.getElementById('input-jugador-sanciones')?.value || '0', 10) || 0);
+
         const data = {
             nombre: document.getElementById('input-jugador-nombre').value,
             posicion: document.getElementById('input-jugador-posicion').value,
             dorsal: parseInt(document.getElementById('input-jugador-dorsal').value),
-            estado: document.getElementById('input-jugador-estado').value,
+            estado: estadoSel,
+            sancionesCount: estadoSel === 'Sancionado' && sancionesVal === 0 ? 1 : sancionesVal,
             equipoId: equipoIdActivo,
             foto: document.getElementById('input-jugador-foto-base64').value,
             stats: {
@@ -736,7 +783,12 @@ function renderizar() {
     if(contador) contador.innerHTML = `${jugadoresEquipo.filter(j=>j.estado==='Disponible').length} <span class="text-lg text-slate-400">/ ${jugadoresEquipo.length}</span>`;
 
     jugadoresEquipo.forEach(jug => {
-        let color = jug.estado === 'Tocado' ? 'bg-amber-500' : (jug.estado === 'Lesionado' ? 'bg-red-500' : 'bg-emerald-500');
+        let color = jug.estado === 'Tocado'
+            ? 'bg-amber-500'
+            : (jug.estado === 'Lesionado'
+                ? 'bg-red-500'
+                : (jug.estado === 'Sancionado' ? 'bg-purple-600' : 'bg-emerald-500'));
+        const numSanciones = Number(jug.sancionesCount || 0);
         const stats = jug.stats || { media: 50, ritmo: 50, tiro: 50, pase: 50, regate: 50, defensa: 50, fisico: 50 };
         const valData = valoracionesMediasJugadores[jug.id];
         const tienePartidos = Boolean(valData && valData.jugados > 0 && valData.media !== null);
@@ -803,9 +855,12 @@ function renderizar() {
                     ${badgeValTable}
                 </td>
                 <td class="px-4 py-3">
-                    <div class="flex items-center">
-                        <div class="w-2.5 h-2.5 ${color} rounded-full mr-2"></div>
-                        <span class="text-xs font-medium">${jug.estado}</span>
+                    <div class="flex items-center gap-2">
+                        <div class="flex items-center">
+                            <div class="w-2.5 h-2.5 ${color} rounded-full mr-2"></div>
+                            <span class="text-xs font-medium ${jug.estado === 'Sancionado' ? 'text-purple-700 font-bold' : ''}">${jug.estado || 'Disponible'}</span>
+                        </div>
+                        ${numSanciones > 0 ? `<span class="text-[10px] font-bold text-purple-700 bg-purple-50 border border-purple-200 px-1.5 py-0.5 rounded" title="Veces sancionado esta temporada">${numSanciones}x sanc.</span>` : ''}
                     </div>
                 </td>
                 <td class="px-4 py-3 text-right">

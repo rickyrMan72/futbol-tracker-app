@@ -813,7 +813,7 @@ function renderJugadoresEnCampo() {
 
     container.innerHTML = jugadoresObj.map(j => {
         const isSelected = j.id === jugadorSeleccionadoId;
-        const colorEstado = j.estado === 'Tocado' ? 'bg-amber-500' : (j.estado === 'Lesionado' ? 'bg-red-500' : 'bg-emerald-500');
+        const colorEstado = j.estado === 'Tocado' ? 'bg-amber-500' : (j.estado === 'Lesionado' ? 'bg-red-500' : (j.estado === 'Sancionado' ? 'bg-purple-600' : 'bg-emerald-500'));
 
         return `
             <div class="jugador-campo-card relative flex items-center p-1 sm:p-2 rounded-lg sm:rounded-xl border ${isSelected ? 'border-blue-500 bg-blue-50 shadow-md ring-1 ring-blue-500' : 'border-slate-200 bg-white hover:bg-slate-50 cursor-pointer'} transition-all" data-id="${j.id}">

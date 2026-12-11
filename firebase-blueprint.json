@@ -60,6 +60,10 @@
         "estado": {
           "type": "string"
         },
+        "sancionesCount": {
+          "type": "number",
+          "description": "Número de veces sancionado en la temporada"
+        },
         "foto": {
           "type": "string",
           "description": "Base64 string de la foto"
@@ -193,6 +197,20 @@
         "alineacion": {
           "type": "object",
           "description": "IDs de jugadores titulares"
+        },
+        "convocados": {
+          "type": "array"
+        },
+        "titulares": {
+          "type": "array"
+        },
+        "sancionados": {
+          "type": "array",
+          "description": "IDs de jugadores baja por sanción en este partido"
+        },
+        "lesionados": {
+          "type": "array",
+          "description": "IDs de jugadores baja por lesión en este partido"
         },
         "marcador": {
           "type": "object",

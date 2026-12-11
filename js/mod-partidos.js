@@ -666,22 +666,7 @@ export function initPartidos() {
             document.getElementById('input-partido-hora').value = "10:00";
             
             const jugadoresEquipo = todosLosJugadores.filter(j => j.equipoId === equipoIdActivo);
-            // Ordenar por dorsal temporalmente
-            jugadoresEquipo.sort((a,b) => (parseInt(a.dorsal)||0) - (parseInt(b.dorsal)||0));
-
-            document.getElementById('partido-jugadores-list').innerHTML = jugadoresEquipo.length > 0 
-                ? jugadoresEquipo.map(jug => `
-                    <label class="flex justify-between items-center text-sm p-2 hover:bg-slate-100 rounded cursor-pointer border-b border-slate-100 border-opacity-50">
-                        <span class="truncate pr-2">#${jug.dorsal} ${jug.nombre}</span>
-                        <div class="flex gap-4 min-w-max">
-                            <input type="checkbox" value="${jug.id}" class="chk-convocado w-5 h-5 rounded border-slate-300 text-amber-500 focus:ring-amber-500">
-                            <input type="checkbox" value="${jug.id}" class="chk-titular w-5 h-5 rounded border-slate-300 text-red-500 focus:ring-red-500" disabled>
-                        </div>
-                    </label>
-                  `).join('')
-                : '<p class="text-sm text-slate-500 text-center py-4">No hay jugadores en este equipo.</p>';
-            
-            añadirEventosCheckboxes();
+            renderizarListaConvocatoria(jugadoresEquipo, null);
             document.querySelector('#modal-partido h3').innerText = "Nuevo Partido";
         }
     };
@@ -702,8 +687,14 @@ export function initPartidos() {
             return;
         }
 
-        const convocados = Array.from(document.querySelectorAll('.chk-convocado:checked')).map(cb => cb.value);
-        const titulares = Array.from(document.querySelectorAll('.chk-titular:checked')).map(cb => cb.value);
+        const convocados = Array.from(document.querySelectorAll('.chk-convocado:checked:not(:disabled)')).map(cb => cb.value);
+        const titulares = Array.from(document.querySelectorAll('.chk-titular:checked:not(:disabled)')).map(cb => cb.value);
+        const sancionados = Array.from(document.querySelectorAll('#partido-jugadores-list [data-baja-motivo="Sancionado"]'))
+            .map(el => el.dataset.jugadorId)
+            .filter(Boolean);
+        const lesionados = Array.from(document.querySelectorAll('#partido-jugadores-list [data-baja-motivo="Lesionado"]'))
+            .map(el => el.dataset.jugadorId)
+            .filter(Boolean);
 
         const data = {
             rival: document.getElementById('input-partido-rival').value,
@@ -715,6 +706,8 @@ export function initPartidos() {
             comentarios: document.getElementById('input-partido-comentarios').value,
             convocados: convocados,
             titulares: titulares,
+            sancionados: sancionados,
+            lesionados: lesionados,
             equipoId: eqIdDestino
         };
 
@@ -769,6 +762,95 @@ export function initPartidos() {
     });
 }
 
+function esPartidoFinalizadoConvocatoria(par) {
+    if (!par) return false;
+    if (par.cronometro?.periodo === 'Finalizado') return true;
+    if (!par.fecha) return false;
+    const hoyStr = new Date().toISOString().split('T')[0];
+    return par.fecha < hoyStr;
+}
+
+function renderizarListaConvocatoria(jugadoresEquipo, par = null) {
+    const listEl = document.getElementById('partido-jugadores-list');
+    if (!listEl) return;
+
+    if (!jugadoresEquipo || jugadoresEquipo.length === 0) {
+        listEl.innerHTML = '<p class="text-sm text-slate-500 text-center py-4">No hay jugadores en este equipo.</p>';
+        return;
+    }
+
+    const isFinalizado = esPartidoFinalizadoConvocatoria(par);
+    const convSet = new Set(par?.convocados || []);
+    const titSet = new Set(par?.titulares || []);
+    const sancSet = new Set(par?.sancionados || []);
+    const lesSet = new Set(par?.lesionados || []);
+
+    const ordenados = [...jugadoresEquipo].sort((a, b) => (parseInt(a.dorsal, 10) || 0) - (parseInt(b.dorsal, 10) || 0));
+
+    const disponibles = [];
+    const noDisponibles = [];
+
+    ordenados.forEach(jug => {
+        const esConv = convSet.has(jug.id);
+        const esTit = titSet.has(jug.id);
+        let motivoBaja = null;
+
+        if (!isFinalizado) {
+            if (jug.estado === 'Sancionado') motivoBaja = 'Sancionado';
+            else if (jug.estado === 'Lesionado') motivoBaja = 'Lesionado';
+        } else if (!esConv && !esTit) {
+            if (sancSet.has(jug.id)) motivoBaja = 'Sancionado';
+            else if (lesSet.has(jug.id)) motivoBaja = 'Lesionado';
+        }
+
+        const entry = { jug, esConv, esTit, motivoBaja };
+        if (motivoBaja) noDisponibles.push(entry);
+        else disponibles.push(entry);
+    });
+
+    const renderRow = ({ jug, esConv, esTit, motivoBaja }) => {
+        const isDisabled = Boolean(motivoBaja);
+        const checkedConv = !isDisabled && esConv;
+        const checkedTit = !isDisabled && esTit;
+
+        let badgeHtml = '';
+        if (motivoBaja === 'Sancionado') {
+            badgeHtml = `<span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-purple-100 text-purple-800 border border-purple-200 text-[10px] font-bold shrink-0"><i class="fa-solid fa-ban text-[9px]"></i> Sancionado</span>`;
+        } else if (motivoBaja === 'Lesionado') {
+            badgeHtml = `<span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 border border-rose-200 text-[10px] font-bold shrink-0"><i class="fa-solid fa-truck-medical text-[9px]"></i> Lesionado</span>`;
+        } else if (jug.estado === 'Tocado') {
+            badgeHtml = `<span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-200 text-[10px] font-semibold shrink-0"><i class="fa-solid fa-bandage text-[9px]"></i> Tocado</span>`;
+        }
+
+        return `
+            <label class="flex justify-between items-center text-sm p-2 rounded border-b border-slate-100 border-opacity-50 ${isDisabled ? 'bg-slate-50 opacity-60 cursor-not-allowed' : 'hover:bg-slate-100 cursor-pointer'}" data-jugador-id="${jug.id}" ${motivoBaja ? `data-baja-motivo="${motivoBaja}"` : ''}>
+                <div class="flex items-center gap-2 min-w-0 pr-2">
+                    <span class="truncate ${isDisabled ? 'line-through text-slate-500' : 'text-slate-800'}">#${jug.dorsal} ${jug.nombre}</span>
+                    ${badgeHtml}
+                </div>
+                <div class="flex gap-4 min-w-max">
+                    <input type="checkbox" value="${jug.id}" class="chk-convocado w-5 h-5 rounded border-slate-300 text-amber-500 focus:ring-amber-500 ${isDisabled ? 'opacity-40 cursor-not-allowed' : ''}" ${checkedConv ? 'checked' : ''} ${isDisabled ? 'disabled' : ''}>
+                    <input type="checkbox" value="${jug.id}" class="chk-titular w-5 h-5 rounded border-slate-300 text-red-500 focus:ring-red-500 ${isDisabled ? 'opacity-40 cursor-not-allowed' : ''}" ${checkedTit ? 'checked' : ''} ${(isDisabled || !checkedConv) ? 'disabled' : ''}>
+                </div>
+            </label>
+        `;
+    };
+
+    let html = disponibles.map(renderRow).join('');
+    if (noDisponibles.length > 0) {
+        html += `
+            <div class="pt-3 pb-1 px-2 text-[11px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5 border-t border-slate-200 mt-2">
+                <i class="fa-solid fa-user-slash text-[10px]"></i>
+                <span>No disponibles (${noDisponibles.length})</span>
+            </div>
+            ${noDisponibles.map(renderRow).join('')}
+        `;
+    }
+
+    listEl.innerHTML = html;
+    añadirEventosCheckboxes();
+}
+
 function añadirEventosCheckboxes() {
     // Si se desmarca convocado, se desmarca titular
     // Si se marca titular, se marca y habilita automáticamente convocado
@@ -776,7 +858,7 @@ function añadirEventosCheckboxes() {
     rows.forEach(row => {
         const convChk = row.querySelector('.chk-convocado');
         const titChk = row.querySelector('.chk-titular');
-        if (!convChk || !titChk) return;
+        if (!convChk || !titChk || convChk.disabled) return;
 
         convChk.addEventListener('change', (e) => {
             titChk.disabled = !e.target.checked;
@@ -886,24 +968,7 @@ export function abrirEdicionPartido(par) {
     
     const eqId = par.equipoId || equipoIdActivo;
     const jugadoresEquipo = todosLosJugadores.filter(j => j.equipoId === eqId);
-    jugadoresEquipo.sort((a,b) => (parseInt(a.dorsal)||0) - (parseInt(b.dorsal)||0));
-
-    document.getElementById('partido-jugadores-list').innerHTML = jugadoresEquipo.map(jug => {
-        const esConv = (par.convocados || []).includes(jug.id);
-        const esTit = (par.titulares || []).includes(jug.id);
-        
-        return `
-            <label class="flex justify-between items-center text-sm p-2 hover:bg-slate-100 rounded cursor-pointer border-b border-slate-100 border-opacity-50">
-                <span class="truncate pr-2">#${jug.dorsal} ${jug.nombre}</span>
-                <div class="flex gap-4 min-w-max">
-                    <input type="checkbox" value="${jug.id}" class="chk-convocado w-5 h-5 rounded border-slate-300 text-amber-500 focus:ring-amber-500" ${esConv ? 'checked' : ''}>
-                    <input type="checkbox" value="${jug.id}" class="chk-titular w-5 h-5 rounded border-slate-300 text-red-500 focus:ring-red-500" ${esTit ? 'checked' : ''} ${!esConv ? 'disabled' : ''}>
-                </div>
-            </label>
-        `;
-    }).join('');
-    
-    añadirEventosCheckboxes();
+    renderizarListaConvocatoria(jugadoresEquipo, par);
 
     document.getElementById('form-partido').dataset.editId = par.id;
     document.querySelector('#modal-partido h3').innerText = "Editar Partido / Convocatoria";
@@ -3466,6 +3531,8 @@ export async function obtenerEstadisticasJugador(jugadorId, eqId = null) {
         faltasCometidas: 0,
         amarillas: 0,
         rojas: 0,
+        partidosPerdidosSancion: 0,
+        partidosPerdidosLesion: 0,
         recuperaciones: 0,
         pasesCorrectos: 0,
         valoracionTotal: 0
@@ -3632,14 +3699,20 @@ export async function obtenerEstadisticasJugador(jugadorId, eqId = null) {
             totales.valoracionTotal += scoreP;
         }
 
-        if (esConvocado || jugoEnPartido) {
+        const esSancionadoPartido = !esConvocado && !jugoEnPartido && Array.isArray(par.sancionados) && par.sancionados.includes(jugadorId);
+        const esLesionadoPartido = !esConvocado && !jugoEnPartido && Array.isArray(par.lesionados) && par.lesionados.includes(jugadorId);
+
+        if (esSancionadoPartido) totales.partidosPerdidosSancion++;
+        if (esLesionadoPartido) totales.partidosPerdidosLesion++;
+
+        if (esConvocado || jugoEnPartido || esSancionadoPartido) {
             historial.push({
                 partidoId: par.id,
                 fecha: par.fecha || '',
                 rival: par.rival || 'Rival',
                 esLocal: par.esLocal !== false,
                 resultado: par.resultado || '-',
-                rol: esTitular ? 'Titular' : (jugoEnPartido ? 'Suplente' : 'Sin minutos'),
+                rol: esSancionadoPartido ? 'Sancionado' : (esTitular ? 'Titular' : (jugoEnPartido ? 'Suplente' : 'Sin minutos')),
                 jugo: jugoEnPartido,
                 minutos: minsPartido,
                 goles: golesP,
