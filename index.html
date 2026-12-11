@@ -1142,6 +1142,80 @@
                                             <path d="M2.5 18.5V5.5H25.5V18.5" stroke="#0f172a" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
                                         </svg>
                                     </button>
+                                    <div id="tool-rect-picker" class="relative flex items-center">
+                                        <button type="button" id="tool-rect" class="p-1.5 md:p-2 bg-white hover:bg-slate-100 text-slate-700 border border-r-0 rounded-l-md flex items-center justify-center transition-colors" title="Dibujar Rectángulo (arrastra en el campo o haz clic)">
+                                            <svg id="tool-rect-icon" class="w-4 h-4" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                                                <rect x="3.5" y="5.5" width="17" height="13" rx="1" stroke="#facc15" stroke-width="2.4"/>
+                                            </svg>
+                                        </button>
+                                        <button type="button" id="tool-rect-opts-btn" class="px-1 py-1.5 md:py-2 bg-white hover:bg-slate-100 text-slate-500 border rounded-r-md flex items-center justify-center transition-colors" title="Configurar rectángulo (trama, color, grosor)" aria-haspopup="true" aria-expanded="false">
+                                            <i class="fa-solid fa-chevron-down text-[9px]"></i>
+                                        </button>
+                                        <div id="tool-rect-menu" class="hidden absolute left-0 sm:left-auto sm:right-0 top-full mt-1.5 z-30 bg-white border border-slate-200 rounded-xl shadow-xl p-3 w-64 space-y-3">
+                                            <div>
+                                                <div class="text-[10px] font-bold uppercase tracking-wide text-slate-500 mb-1.5">Trama</div>
+                                                <div class="grid grid-cols-5 gap-1">
+                                                    <button type="button" data-trama="lisa" class="tool-rect-trama p-1.5 rounded border border-slate-200 hover:bg-slate-50 text-slate-700 flex flex-col items-center gap-0.5 transition-colors" title="Lisa (continua)">
+                                                        <svg class="w-7 h-3" viewBox="0 0 28 8"><line x1="2" y1="4" x2="26" y2="4" stroke="currentColor" stroke-width="2.2"/></svg>
+                                                        <span class="text-[9px] font-semibold">Lisa</span>
+                                                    </button>
+                                                    <button type="button" data-trama="cortas" class="tool-rect-trama p-1.5 rounded border border-slate-200 hover:bg-slate-50 text-slate-700 flex flex-col items-center gap-0.5 transition-colors" title="Rayas cortas">
+                                                        <svg class="w-7 h-3" viewBox="0 0 28 8"><line x1="2" y1="4" x2="26" y2="4" stroke="currentColor" stroke-width="2.2" stroke-dasharray="3.5 3"/></svg>
+                                                        <span class="text-[9px] font-semibold">Corta</span>
+                                                    </button>
+                                                    <button type="button" data-trama="largas" class="tool-rect-trama p-1.5 rounded border border-slate-200 hover:bg-slate-50 text-slate-700 flex flex-col items-center gap-0.5 transition-colors" title="Rayas largas">
+                                                        <svg class="w-7 h-3" viewBox="0 0 28 8"><line x1="2" y1="4" x2="26" y2="4" stroke="currentColor" stroke-width="2.2" stroke-dasharray="8 3.5"/></svg>
+                                                        <span class="text-[9px] font-semibold">Larga</span>
+                                                    </button>
+                                                    <button type="button" data-trama="punto-raya" class="tool-rect-trama p-1.5 rounded border border-slate-200 hover:bg-slate-50 text-slate-700 flex flex-col items-center gap-0.5 transition-colors" title="Punto y raya">
+                                                        <svg class="w-7 h-3" viewBox="0 0 28 8"><line x1="2" y1="4" x2="26" y2="4" stroke="currentColor" stroke-width="2.2" stroke-dasharray="7 2.5 2 2.5"/></svg>
+                                                        <span class="text-[9px] font-semibold">P.Raya</span>
+                                                    </button>
+                                                    <button type="button" data-trama="puntos" class="tool-rect-trama p-1.5 rounded border border-slate-200 hover:bg-slate-50 text-slate-700 flex flex-col items-center gap-0.5 transition-colors" title="Puntos">
+                                                        <svg class="w-7 h-3" viewBox="0 0 28 8"><line x1="2" y1="4" x2="26" y2="4" stroke="currentColor" stroke-width="2.2" stroke-dasharray="2 3"/></svg>
+                                                        <span class="text-[9px] font-semibold">Puntos</span>
+                                                    </button>
+                                                </div>
+                                            </div>
+                                            <div>
+                                                <div class="text-[10px] font-bold uppercase tracking-wide text-slate-500 mb-1.5">Color</div>
+                                                <div class="flex items-center gap-1.5 flex-wrap">
+                                                    <button type="button" data-rect-color="#facc15" class="tool-rect-color w-6 h-6 rounded border border-black/20 hover:scale-110 transition-transform" style="background-color: #facc15;" title="Amarillo"></button>
+                                                    <button type="button" data-rect-color="#f97316" class="tool-rect-color w-6 h-6 rounded border border-black/20 hover:scale-110 transition-transform" style="background-color: #f97316;" title="Naranja"></button>
+                                                    <button type="button" data-rect-color="#dc2626" class="tool-rect-color w-6 h-6 rounded border border-black/20 hover:scale-110 transition-transform" style="background-color: #dc2626;" title="Rojo"></button>
+                                                    <button type="button" data-rect-color="#2563eb" class="tool-rect-color w-6 h-6 rounded border border-black/20 hover:scale-110 transition-transform" style="background-color: #2563eb;" title="Azul"></button>
+                                                    <button type="button" data-rect-color="#1e293b" class="tool-rect-color w-6 h-6 rounded border border-black/20 hover:scale-110 transition-transform" style="background-color: #1e293b;" title="Negro"></button>
+                                                    <button type="button" data-rect-color="#ffffff" class="tool-rect-color w-6 h-6 rounded border border-slate-300 hover:scale-110 transition-transform" style="background-color: #ffffff;" title="Blanco"></button>
+                                                    <button type="button" data-rect-color="#9333ea" class="tool-rect-color w-6 h-6 rounded border border-black/20 hover:scale-110 transition-transform" style="background-color: #9333ea;" title="Morado"></button>
+                                                </div>
+                                            </div>
+                                            <div>
+                                                <div class="text-[10px] font-bold uppercase tracking-wide text-slate-500 mb-1.5">Grosor</div>
+                                                <div class="grid grid-cols-3 gap-1.5">
+                                                    <button type="button" data-grosor="2" class="tool-rect-grosor py-1.5 px-2 rounded border border-slate-200 hover:bg-slate-50 text-slate-700 flex flex-col items-center gap-1 transition-colors" title="Grosor Normal">
+                                                        <span class="w-8 h-0.5 bg-slate-800 rounded-full block"></span>
+                                                        <span class="text-[10px] font-semibold">Normal</span>
+                                                    </button>
+                                                    <button type="button" data-grosor="4" class="tool-rect-grosor py-1.5 px-2 rounded border border-slate-200 hover:bg-slate-50 text-slate-700 flex flex-col items-center gap-1 transition-colors" title="Grosor Doble">
+                                                        <span class="w-8 h-1 bg-slate-800 rounded-full block"></span>
+                                                        <span class="text-[10px] font-semibold">Doble</span>
+                                                    </button>
+                                                    <button type="button" data-grosor="6" class="tool-rect-grosor py-1.5 px-2 rounded border border-slate-200 hover:bg-slate-50 text-slate-700 flex flex-col items-center gap-1 transition-colors" title="Grosor Triple">
+                                                        <span class="w-8 h-1.5 bg-slate-800 rounded-full block"></span>
+                                                        <span class="text-[10px] font-semibold">Triple</span>
+                                                    </button>
+                                                </div>
+                                            </div>
+                                            <div class="pt-1 border-t border-slate-100 flex items-center justify-between gap-2">
+                                                <button type="button" id="tool-rect-draw-now" class="flex-1 py-1.5 px-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-md text-xs font-semibold transition-colors">
+                                                    <i class="fa-solid fa-pen-ruler mr-1"></i> Dibujar en campo
+                                                </button>
+                                                <button type="button" id="tool-rect-insert" class="py-1.5 px-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-md text-xs font-semibold transition-colors" title="Insertar rectángulo en el centro">
+                                                    + Centro
+                                                </button>
+                                            </div>
+                                        </div>
+                                    </div>
                                     
                                     <div class="w-px h-6 bg-slate-300 mx-0.5"></div>
 

@@ -57,7 +57,7 @@ export function saveState() {
     });
     
     const state = JSON.stringify(canvas.toJSON([
-        'id', 'isPlayer', 'isBall', 'isCone', 'isPortero', 'isPica', 'isMiniPorteria', 'isPorteria', 'keyframes', 'isFieldLine', 
+        'id', 'isPlayer', 'isBall', 'isCone', 'isPortero', 'isPica', 'isMiniPorteria', 'isPorteria', 'isZonaRect', 'rectTrama', 'strokeUniform', 'keyframes', 'isFieldLine', 
         'hasControls', 'hasBorders', 'lockScalingX', 'lockScalingY', 'lockRotation'
     ]));
     
@@ -110,7 +110,7 @@ export function getCanvas() {
 export function drawFieldOnCanvas(targetCanvas, type) {
     if (!targetCanvas) return null;
     targetCanvas.getObjects().forEach(o => {
-        if (o.isFieldLine || (o.type === 'group' && o.getObjects().length >= 5 && !o.isPlayer && !o.isBall && !o.isCone && !o.isPica && !o.isMiniPorteria && !o.isPorteria)) {
+        if (o.isFieldLine || (o.type === 'group' && o.getObjects().length >= 5 && !o.isPlayer && !o.isBall && !o.isCone && !o.isPica && !o.isMiniPorteria && !o.isPorteria && !o.isZonaRect)) {
             targetCanvas.remove(o);
         }
     });
@@ -314,9 +314,12 @@ export function initCanvas() {
 
     currentStep = 1;
     updateStepUI();
+    document.dispatchEvent(new CustomEvent('pizarra-reset-tools'));
 
     if (canvas) {
         canvas.clear();
+        canvas.skipTargetFind = false;
+        canvas.defaultCursor = 'default';
         drawField(type);
         resizeCanvas();
         undoStack = [];
@@ -510,6 +513,231 @@ function setupCanvasEvents() {
     document.getElementById('tool-miniporteria')?.addEventListener('click', () => addEntity('#ffffff', 'miniporteria'));
     document.getElementById('tool-porteria')?.addEventListener('click', () => addEntity('#ffffff', 'porteria'));
 
+    // --- Herramienta Rectángulo (trama, color, grosor) ---
+    const rectConfig = {
+        trama: 'lisa',
+        color: '#facc15',
+        grosor: 2
+    };
+    let isDrawingRectMode = false;
+    let activeDrawRect = null;
+    let drawRectOrigin = null;
+
+    const getDashArrayForTrama = (trama, grosor = 2) => {
+        const s = grosor >= 6 ? 1.35 : (grosor >= 4 ? 1.15 : 1);
+        switch (trama) {
+            case 'cortas':
+                return [Math.round(5 * s), Math.round(5 * s)];
+            case 'largas':
+                return [Math.round(14 * s), Math.round(6 * s)];
+            case 'punto-raya':
+                return [Math.round(14 * s), Math.round(5 * s), Math.round(3 * s), Math.round(5 * s)];
+            case 'puntos':
+                return [Math.max(2, Math.round(2.5 * s)), Math.round(5 * s)];
+            case 'lisa':
+            default:
+                return null;
+        }
+    };
+
+    const crearRectanguloZona = ({ left, top, width, height }) => {
+        const rect = new fabric.Rect({
+            left,
+            top,
+            width,
+            height,
+            originX: 'center',
+            originY: 'center',
+            fill: 'transparent',
+            stroke: rectConfig.color,
+            strokeWidth: rectConfig.grosor,
+            strokeDashArray: getDashArrayForTrama(rectConfig.trama, rectConfig.grosor),
+            strokeUniform: true,
+            isZonaRect: true,
+            rectTrama: rectConfig.trama,
+            hasControls: true,
+            hasBorders: true,
+            lockScalingX: false,
+            lockScalingY: false,
+            lockRotation: false,
+            cornerColor: '#ffffff',
+            cornerStrokeColor: '#0f172a',
+            borderColor: 'rgba(255,255,255,0.9)',
+            cornerSize: 8,
+            transparentCorners: false
+        });
+        return rect;
+    };
+
+    const rectBtn = document.getElementById('tool-rect');
+    const rectOptsBtn = document.getElementById('tool-rect-opts-btn');
+    const rectPicker = document.getElementById('tool-rect-picker');
+    const rectMenu = document.getElementById('tool-rect-menu');
+    const rectIcon = document.getElementById('tool-rect-icon');
+
+    const updateRectUI = () => {
+        if (rectIcon) {
+            const svgRect = rectIcon.querySelector('rect');
+            if (svgRect) {
+                svgRect.setAttribute('stroke', rectConfig.color === '#ffffff' ? '#475569' : rectConfig.color);
+                svgRect.setAttribute('stroke-width', rectConfig.grosor >= 6 ? '3.4' : (rectConfig.grosor >= 4 ? '2.8' : '2'));
+                const dashMap = {
+                    'lisa': '',
+                    'cortas': '3 2',
+                    'largas': '6 2.5',
+                    'punto-raya': '5 2 1.5 2',
+                    'puntos': '1.5 2.5'
+                };
+                const dash = dashMap[rectConfig.trama] || '';
+                if (dash) svgRect.setAttribute('stroke-dasharray', dash);
+                else svgRect.removeAttribute('stroke-dasharray');
+            }
+        }
+        document.querySelectorAll('.tool-rect-trama').forEach(btn => {
+            const active = btn.getAttribute('data-trama') === rectConfig.trama;
+            btn.classList.toggle('bg-emerald-50', active);
+            btn.classList.toggle('border-emerald-500', active);
+            btn.classList.toggle('text-emerald-700', active);
+            btn.classList.toggle('border-slate-200', !active);
+            btn.classList.toggle('text-slate-700', !active);
+        });
+        document.querySelectorAll('.tool-rect-color').forEach(btn => {
+            const active = (btn.getAttribute('data-rect-color') || '').toLowerCase() === (rectConfig.color || '').toLowerCase();
+            btn.classList.toggle('ring-2', active);
+            btn.classList.toggle('ring-emerald-500', active);
+            btn.classList.toggle('ring-offset-1', active);
+        });
+        document.querySelectorAll('.tool-rect-grosor').forEach(btn => {
+            const active = parseInt(btn.getAttribute('data-grosor'), 10) === rectConfig.grosor;
+            btn.classList.toggle('bg-emerald-50', active);
+            btn.classList.toggle('border-emerald-500', active);
+            btn.classList.toggle('text-emerald-700', active);
+            btn.classList.toggle('border-slate-200', !active);
+            btn.classList.toggle('text-slate-700', !active);
+        });
+    };
+
+    const applyRectStyleToSelected = () => {
+        if (!canvas) return;
+        const activeObj = canvas.getActiveObject();
+        if (activeObj && activeObj.isZonaRect) {
+            activeObj.set({
+                stroke: rectConfig.color,
+                strokeWidth: rectConfig.grosor,
+                strokeDashArray: getDashArrayForTrama(rectConfig.trama, rectConfig.grosor),
+                rectTrama: rectConfig.trama,
+                strokeUniform: true
+            });
+            activeObj.setCoords();
+            canvas.renderAll();
+            saveState();
+        }
+    };
+
+    const setRectDrawMode = (active) => {
+        isDrawingRectMode = Boolean(active);
+        if (!isDrawingRectMode) {
+            activeDrawRect = null;
+            drawRectOrigin = null;
+        }
+        if (canvas) {
+            canvas.skipTargetFind = isDrawingRectMode;
+            canvas.defaultCursor = isDrawingRectMode ? 'crosshair' : 'default';
+            if (isDrawingRectMode) {
+                canvas.discardActiveObject();
+                canvas.requestRenderAll();
+            }
+        }
+        if (rectBtn) {
+            rectBtn.classList.toggle('bg-emerald-100', isDrawingRectMode);
+            rectBtn.classList.toggle('border-emerald-500', isDrawingRectMode);
+            rectBtn.classList.toggle('ring-1', isDrawingRectMode);
+            rectBtn.classList.toggle('ring-emerald-500', isDrawingRectMode);
+            rectBtn.classList.toggle('bg-white', !isDrawingRectMode);
+        }
+    };
+
+    document.addEventListener('pizarra-reset-tools', () => {
+        setRectDrawMode(false);
+        if (rectMenu) rectMenu.classList.add('hidden');
+        if (rectOptsBtn) rectOptsBtn.setAttribute('aria-expanded', 'false');
+    });
+
+    if (rectBtn) {
+        rectBtn.addEventListener('click', () => {
+            if (rectMenu) rectMenu.classList.add('hidden');
+            if (rectOptsBtn) rectOptsBtn.setAttribute('aria-expanded', 'false');
+            setRectDrawMode(!isDrawingRectMode);
+        });
+    }
+
+    if (rectOptsBtn && rectMenu) {
+        rectOptsBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const willOpen = rectMenu.classList.contains('hidden');
+            rectMenu.classList.toggle('hidden', !willOpen);
+            rectOptsBtn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+        });
+        rectMenu.addEventListener('click', (e) => e.stopPropagation());
+        document.addEventListener('click', (e) => {
+            if (rectPicker && !rectPicker.contains(e.target)) {
+                rectMenu.classList.add('hidden');
+                rectOptsBtn.setAttribute('aria-expanded', 'false');
+            }
+        });
+    }
+
+    document.querySelectorAll('.tool-rect-trama').forEach(btn => {
+        btn.addEventListener('click', () => {
+            rectConfig.trama = btn.getAttribute('data-trama') || 'lisa';
+            updateRectUI();
+            applyRectStyleToSelected();
+        });
+    });
+
+    document.querySelectorAll('.tool-rect-color').forEach(btn => {
+        btn.addEventListener('click', () => {
+            rectConfig.color = btn.getAttribute('data-rect-color') || '#facc15';
+            updateRectUI();
+            applyRectStyleToSelected();
+        });
+    });
+
+    document.querySelectorAll('.tool-rect-grosor').forEach(btn => {
+        btn.addEventListener('click', () => {
+            rectConfig.grosor = parseInt(btn.getAttribute('data-grosor'), 10) || 2;
+            updateRectUI();
+            applyRectStyleToSelected();
+        });
+    });
+
+    document.getElementById('tool-rect-draw-now')?.addEventListener('click', () => {
+        if (rectMenu) rectMenu.classList.add('hidden');
+        if (rectOptsBtn) rectOptsBtn.setAttribute('aria-expanded', 'false');
+        setRectDrawMode(true);
+    });
+
+    document.getElementById('tool-rect-insert')?.addEventListener('click', () => {
+        if (!canvas) return;
+        const zoom = canvas.getZoom() || 1;
+        const centerX = canvas.getWidth() / (2 * zoom);
+        const centerY = canvas.getHeight() / (2 * zoom);
+        const rect = crearRectanguloZona({ left: centerX, top: centerY, width: 140, height: 90 });
+        rect.keyframes = {};
+        rect.keyframes[currentStep] = { x: rect.left, y: rect.top };
+        canvas.add(rect);
+        canvas.sendToBack(rect);
+        if (fieldLinesGroup) canvas.sendToBack(fieldLinesGroup);
+        canvas.setActiveObject(rect);
+        canvas.renderAll();
+        saveState();
+        if (rectMenu) rectMenu.classList.add('hidden');
+        if (rectOptsBtn) rectOptsBtn.setAttribute('aria-expanded', 'false');
+        setRectDrawMode(false);
+    });
+
+    updateRectUI();
+
     document.getElementById('tool-limpiar').addEventListener('click', async () => {
         if(await confirmarAccion('¿Limpiar toda la pizarra?')) {
             canvas.clear();
@@ -621,16 +849,35 @@ function setupCanvasEvents() {
     });
 
     const disableControls = (e) => {
-        if(e.target && !e.target.isFieldLine) {
-            e.target.set('hasControls', false);
-            e.target.set('hasBorders', true);
-            e.target.set('lockScalingX', true);
-            e.target.set('lockScalingY', true);
-            e.target.set('lockRotation', true);
-            e.target.setControlsVisibility({
-                bl: false, br: false, tl: false, tr: false, mt: false, mb: false, ml: false, mr: false, mtr: false
+        if (!e.target || e.target.isFieldLine) return;
+        if (e.target.isZonaRect) {
+            e.target.set({
+                hasControls: true,
+                hasBorders: true,
+                lockScalingX: false,
+                lockScalingY: false,
+                lockRotation: false,
+                strokeUniform: true,
+                cornerColor: '#ffffff',
+                cornerStrokeColor: '#0f172a',
+                borderColor: 'rgba(255,255,255,0.9)',
+                cornerSize: 8,
+                transparentCorners: false
             });
+            rectConfig.trama = e.target.rectTrama || 'lisa';
+            rectConfig.color = e.target.stroke || '#facc15';
+            rectConfig.grosor = parseInt(e.target.strokeWidth, 10) || 2;
+            updateRectUI();
+            return;
         }
+        e.target.set('hasControls', false);
+        e.target.set('hasBorders', true);
+        e.target.set('lockScalingX', true);
+        e.target.set('lockScalingY', true);
+        e.target.set('lockRotation', true);
+        e.target.setControlsVisibility({
+            bl: false, br: false, tl: false, tr: false, mt: false, mb: false, ml: false, mr: false, mtr: false
+        });
     };
 
     canvas.on('selection:created', disableControls);
@@ -639,6 +886,20 @@ function setupCanvasEvents() {
     let lastClickTime = 0;
     let lastClickedTarget = null;
     canvas.on('mouse:down', (e) => {
+        if (isDrawingRectMode && !(e.e && e.e.button === 2)) {
+            const ptr = canvas.getPointer(e.e);
+            drawRectOrigin = { x: ptr.x, y: ptr.y };
+            activeDrawRect = crearRectanguloZona({
+                left: ptr.x,
+                top: ptr.y,
+                width: 1,
+                height: 1
+            });
+            canvas.add(activeDrawRect);
+            canvas.requestRenderAll();
+            return;
+        }
+
         let now = new Date().getTime();
         // Check for double click manually or right click
         if (e.target && (e.target.isPortero || e.target.isMiniPorteria || e.target.isPorteria || e.target.isPica)) {
@@ -660,8 +921,62 @@ function setupCanvasEvents() {
         lastClickedTarget = e.target;
     });
 
+    canvas.on('mouse:move', (e) => {
+        if (!isDrawingRectMode || !activeDrawRect || !drawRectOrigin) return;
+        const ptr = canvas.getPointer(e.e);
+        const w = Math.abs(ptr.x - drawRectOrigin.x);
+        const h = Math.abs(ptr.y - drawRectOrigin.y);
+        activeDrawRect.set({
+            left: (drawRectOrigin.x + ptr.x) / 2,
+            top: (drawRectOrigin.y + ptr.y) / 2,
+            width: Math.max(1, w),
+            height: Math.max(1, h)
+        });
+        activeDrawRect.setCoords();
+        canvas.requestRenderAll();
+    });
+
+    canvas.on('mouse:up', () => {
+        if (!isDrawingRectMode || !activeDrawRect || !drawRectOrigin) return;
+        const rect = activeDrawRect;
+        if (rect.width < 12 && rect.height < 12) {
+            rect.set({
+                left: drawRectOrigin.x,
+                top: drawRectOrigin.y,
+                width: 120,
+                height: 80
+            });
+            rect.setCoords();
+        }
+        rect.keyframes = {};
+        rect.keyframes[currentStep] = { x: rect.left, y: rect.top };
+
+        canvas.sendToBack(rect);
+        if (fieldLinesGroup) canvas.sendToBack(fieldLinesGroup);
+
+        activeDrawRect = null;
+        drawRectOrigin = null;
+        setRectDrawMode(false);
+        canvas.setActiveObject(rect);
+        canvas.renderAll();
+        saveState();
+    });
+
     canvas.on('object:modified', (e) => {
         if (e.target && !e.target.isFieldLine) {
+            if (e.target.isZonaRect) {
+                const newW = Math.max(10, Math.round((e.target.width || 10) * (e.target.scaleX || 1)));
+                const newH = Math.max(10, Math.round((e.target.height || 10) * (e.target.scaleY || 1)));
+                e.target.set({
+                    width: newW,
+                    height: newH,
+                    scaleX: 1,
+                    scaleY: 1,
+                    strokeUniform: true
+                });
+                e.target.setCoords();
+                canvas.renderAll();
+            }
             if (!e.target.keyframes) e.target.keyframes = {};
             e.target.keyframes[currentStep] = { x: e.target.left, y: e.target.top };
         }
@@ -669,6 +984,10 @@ function setupCanvasEvents() {
     });
 
     document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && isDrawingRectMode) {
+            setRectDrawMode(false);
+            return;
+        }
         if (e.target.tagName !== 'INPUT' && e.target.tagName !== 'TEXTAREA') {
             if ((e.ctrlKey || e.metaKey) && e.key === 'z') {
                 e.preventDefault();
