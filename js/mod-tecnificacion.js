@@ -42,6 +42,28 @@ function isReadOnly() {
     return getRolActual() === 'viewer';
 }
 
+function handleTecnificacionFirestoreError(error, operationType, path) {
+    const errInfo = {
+        error: error instanceof Error ? error.message : String(error),
+        code: error?.code || null,
+        authInfo: {
+            userId: auth.currentUser?.uid || null,
+            email: auth.currentUser?.email || null,
+            emailVerified: auth.currentUser?.emailVerified ?? null,
+            isAnonymous: auth.currentUser?.isAnonymous ?? null,
+            tenantId: auth.currentUser?.tenantId || null,
+            providerInfo: auth.currentUser?.providerData?.map(provider => ({
+                providerId: provider.providerId,
+                email: provider.email
+            })) || []
+        },
+        operationType,
+        path
+    };
+    console.error('Firestore Error:', JSON.stringify(errInfo));
+    return errInfo;
+}
+
 function getPrefsEquipo(equipoId = equipoIdActivo) {
     const eq = todosLosEquipos.find(e => e.id === equipoId);
     const defaultSub = `${eq?.nombre || 'Academia'}. Tecnificación de fútbol`;
@@ -167,17 +189,29 @@ async function guardarEvaluacionEnFirestore(draft, jug) {
         periodoDefault: payload.periodo
     });
 
+    const colPath = `equipos/${equipoIdActivo}/evaluaciones`;
     const colRef = collection(db, 'equipos', equipoIdActivo, 'evaluaciones');
 
     if (existingDoc) {
-        await updateDoc(doc(db, 'equipos', equipoIdActivo, 'evaluaciones', existingDoc.id), payload);
-        mostrarNotificacion('Evaluación actualizada');
-        return existingDoc.id;
+        const docPath = `${colPath}/${existingDoc.id}`;
+        try {
+            await updateDoc(doc(db, 'equipos', equipoIdActivo, 'evaluaciones', existingDoc.id), payload);
+            mostrarNotificacion('Evaluación actualizada');
+            return existingDoc.id;
+        } catch (err) {
+            handleTecnificacionFirestoreError(err, 'update', docPath);
+            throw err;
+        }
     }
 
-    const docRef = await addDoc(colRef, payload);
-    mostrarNotificacion('Evaluación guardada en el histórico');
-    return docRef.id;
+    try {
+        const docRef = await addDoc(colRef, payload);
+        mostrarNotificacion('Evaluación guardada en el histórico');
+        return docRef.id;
+    } catch (err) {
+        handleTecnificacionFirestoreError(err, 'create', colPath);
+        throw err;
+    }
 }
 
 function syncSubscription() {
@@ -202,6 +236,7 @@ function syncSubscription() {
         return;
     }
 
+    const listPath = `equipos/${targetEquipoId}/evaluaciones`;
     const ref = collection(db, 'equipos', targetEquipoId, 'evaluaciones');
     unsubEvaluaciones = onSnapshot(ref, (snapshot) => {
         const lista = [];
@@ -214,7 +249,7 @@ function syncSubscription() {
         }
     }, (err) => {
         if (err.code !== 'permission-denied' || auth.currentUser) {
-            console.error('Error cargando evaluaciones de tecnificación:', err);
+            handleTecnificacionFirestoreError(err, 'list', listPath);
         }
     });
 }
@@ -304,7 +339,10 @@ function abrirInformeParaJugador(jug, evaluacion = null) {
                 return savedId;
             } catch (err) {
                 console.error('Error guardando desde informe mensual:', err);
-                mostrarNotificacion('Error al guardar el informe en el histórico', true);
+                const msg = err?.code === 'permission-denied'
+                    ? 'Sin permisos en Firestore: revisa que las reglas de "evaluaciones" estén publicadas en este proyecto.'
+                    : 'Error al guardar el informe en el histórico';
+                mostrarNotificacion(msg, true);
                 return null;
             }
         }
@@ -740,7 +778,10 @@ function bindTabEvaluacionEvents(jug, evalsJug) {
                 }
             } catch (err) {
                 console.error('Error guardando evaluación:', err);
-                mostrarNotificacion('Error al guardar la evaluación', true);
+                const msg = err?.code === 'permission-denied'
+                    ? 'Sin permisos en Firestore: revisa que las reglas de "evaluaciones" estén publicadas en este proyecto.'
+                    : 'Error al guardar la evaluación';
+                mostrarNotificacion(msg, true);
             }
         };
 
@@ -789,7 +830,7 @@ function bindTabEvaluacionEvents(jug, evalsJug) {
                     await deleteDoc(doc(db, 'equipos', equipoIdActivo, 'evaluaciones', id));
                     mostrarNotificacion('Evaluación eliminada');
                 } catch (err) {
-                    console.error('Error al eliminar evaluación:', err);
+                    handleTecnificacionFirestoreError(err, 'delete', `equipos/${equipoIdActivo}/evaluaciones/${id}`);
                     mostrarNotificacion('Error al eliminar la evaluación', true);
                 }
             }
