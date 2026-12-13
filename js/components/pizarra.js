@@ -1,5 +1,6 @@
 // component for handling tactical board (pizarra) logic
 import { confirmarAccion } from '../ui.js';
+import { todosLosJugadores, equipoIdActivo } from '../mod-jugadores.js';
 let canvas = null;
 let fieldLinesGroup = null;
 export let currentStep = 1;
@@ -57,7 +58,7 @@ export function saveState() {
     });
     
     const state = JSON.stringify(canvas.toJSON([
-        'id', 'isPlayer', 'isBall', 'isCone', 'isPortero', 'isPica', 'isMiniPorteria', 'isPorteria', 'isZonaRect', 'rectTrama', 'strokeUniform', 'keyframes', 'isFieldLine', 
+        'id', 'isPlayer', 'isBall', 'isCone', 'isPortero', 'isPica', 'isMiniPorteria', 'isPorteria', 'isZonaRect', 'rectTrama', 'strokeUniform', 'playerDorsal', 'playerNombre', 'playerColor', 'keyframes', 'isFieldLine', 
         'hasControls', 'hasBorders', 'lockScalingX', 'lockScalingY', 'lockRotation'
     ]));
     
@@ -354,7 +355,157 @@ function setupCanvasEvents() {
         resizeCanvas();
     });
 
-    const addEntity = (color, type, isBall = false) => {
+    const createPlayerGroup = ({ color, isPortero = false, dorsal = '', nombre = '', left, top, angle = 0 }) => {
+        const cleanColor = color || '#dc2626';
+        const cleanDorsal = String(dorsal ?? '').trim().slice(0, 4);
+        const cleanNombre = String(nombre ?? '').trim().slice(0, 22);
+        const isLightBg = ['#f8fafc', '#ffffff', '#eab308', '#facc15'].includes(cleanColor.toLowerCase());
+        const innerFill = isLightBg ? '#0f172a' : '#ffffff';
+
+        const circle = new fabric.Circle({
+            left: 0,
+            top: 0,
+            radius: 12,
+            fill: cleanColor,
+            stroke: '#ffffff',
+            strokeWidth: 2,
+            originX: 'center',
+            originY: 'center',
+            shadow: new fabric.Shadow({ color: 'rgba(0,0,0,0.3)', blur: 4, offsetY: 2 })
+        });
+
+        let innerText;
+        if (cleanDorsal) {
+            const dorsalFontSize = cleanDorsal.length >= 3 ? 9.5 : (cleanDorsal.length === 2 ? 11 : 12.5);
+            innerText = new fabric.Text(cleanDorsal, {
+                left: 0,
+                top: 0.5,
+                fontFamily: 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+                fontWeight: 800,
+                fontSize: dorsalFontSize,
+                fill: innerFill,
+                originX: 'center',
+                originY: 'center'
+            });
+        } else {
+            innerText = new fabric.Text(isPortero ? '\uf4c2' : '\uf007', {
+                left: 0,
+                top: 0,
+                fontFamily: '"Font Awesome 6 Free", "Font Awesome 6 Brands"',
+                fontWeight: 900,
+                fontSize: 13,
+                fill: isPortero && cleanColor.toLowerCase() !== '#f8fafc' ? '#ffffff' : innerFill,
+                originX: 'center',
+                originY: 'center'
+            });
+        }
+
+        const items = [circle, innerText];
+        if (cleanNombre) {
+            const labelText = new fabric.Text(cleanNombre, {
+                left: 0,
+                top: 20,
+                fontFamily: 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+                fontWeight: 700,
+                fontSize: 10,
+                fill: '#ffffff',
+                originX: 'center',
+                originY: 'center'
+            });
+            const pillW = Math.max(24, Math.ceil((labelText.width || cleanNombre.length * 6) + 10));
+            const labelBg = new fabric.Rect({
+                left: 0,
+                top: 20,
+                width: pillW,
+                height: 14,
+                rx: 4,
+                ry: 4,
+                fill: 'rgba(15, 23, 42, 0.84)',
+                stroke: 'rgba(255, 255, 255, 0.4)',
+                strokeWidth: 0.8,
+                originX: 'center',
+                originY: 'center',
+                shadow: new fabric.Shadow({ color: 'rgba(0,0,0,0.28)', blur: 3, offsetY: 1 })
+            });
+            items.push(labelBg, labelText);
+        }
+
+        return new fabric.Group(items, {
+            left,
+            top,
+            angle,
+            originX: 'center',
+            originY: 'center',
+            hasControls: false,
+            hasBorders: true,
+            lockScalingX: true,
+            lockScalingY: true,
+            lockRotation: true,
+            transparentCorners: false,
+            isPlayer: true,
+            isPortero: Boolean(isPortero),
+            playerDorsal: cleanDorsal,
+            playerNombre: cleanNombre,
+            playerColor: cleanColor
+        });
+    };
+
+    const updatePlayerGroup = (target, { color, dorsal, nombre }) => {
+        if (!canvas || !target || !target.isPlayer) return null;
+        const oldCircle = target.getObjects ? target.getObjects()[0] : null;
+        const nextColor = color || target.playerColor || oldCircle?.fill || getColor();
+        const newGroup = createPlayerGroup({
+            color: nextColor,
+            isPortero: Boolean(target.isPortero),
+            dorsal,
+            nombre,
+            left: target.left,
+            top: target.top,
+            angle: target.angle || 0
+        });
+
+        const newCircle = newGroup.getObjects()[0];
+        const oldOffsetY = Number(oldCircle?.top) || 0;
+        const newOffsetY = Number(newCircle?.top) || 0;
+        const localDeltaY = oldOffsetY - newOffsetY;
+        const angleRad = ((target.angle || 0) * Math.PI) / 180;
+        const dx = -localDeltaY * Math.sin(angleRad);
+        const dy = localDeltaY * Math.cos(angleRad);
+
+        newGroup.set({
+            left: target.left + dx,
+            top: target.top + dy
+        });
+        newGroup.id = target.id || Math.random().toString(36).substr(2, 9);
+
+        const nextKeyframes = {};
+        if (target.keyframes) {
+            for (const s in target.keyframes) {
+                const kf = target.keyframes[s];
+                if (kf) nextKeyframes[s] = { x: kf.x + dx, y: kf.y + dy };
+            }
+        }
+        if (!nextKeyframes[currentStep]) {
+            nextKeyframes[currentStep] = { x: newGroup.left, y: newGroup.top };
+        }
+        newGroup.keyframes = nextKeyframes;
+
+        const objs = canvas.getObjects();
+        const idx = objs.indexOf(target);
+        canvas.remove(target);
+        if (idx >= 0) {
+            canvas.insertAt(newGroup, idx, false);
+        } else {
+            canvas.add(newGroup);
+        }
+        newGroup.setCoords();
+        canvas.setActiveObject(newGroup);
+        canvas.renderAll();
+        saveState();
+        return newGroup;
+    };
+
+    const addEntity = (color, type, isBall = false, extra = {}) => {
         const zoom = canvas.getZoom() || 1;
         const centerX = canvas.getWidth() / (2 * zoom);
         const centerY = canvas.getHeight() / (2 * zoom);
@@ -439,14 +590,13 @@ function setupCanvasEvents() {
                 isPorteria: true
             });
         } else {
-            const circle = new fabric.Circle({ radius: 12, fill: color, stroke: '#ffffff', strokeWidth: 2, originX: 'center', originY: 'center', shadow: new fabric.Shadow({color: 'rgba(0,0,0,0.3)', blur: 4, offsetY: 2}) });
-            const text = new fabric.Text(type === 'portero' ? '\uf4c2' : '\uf007', {
-                fontFamily: '"Font Awesome 6 Free", "Font Awesome 6 Brands"', fontWeight: 900, fontSize: 13, fill: type === 'portero' ? '#fff' : (color === '#f8fafc' ? '#1e293b' : '#ffffff'), originX: 'center', originY: 'center'
-            });
-            group = new fabric.Group([circle, text], {
-                left: centerX, top: centerY, originX: 'center', originY: 'center', hasControls: false, transparentCorners: false,
-                isPlayer: true,
-                isPortero: type === 'portero'
+            group = createPlayerGroup({
+                color,
+                isPortero: type === 'portero',
+                dorsal: extra.dorsal || '',
+                nombre: extra.nombre || '',
+                left: centerX,
+                top: centerY
             });
         }
         
@@ -479,6 +629,7 @@ function setupCanvasEvents() {
     if (colorBtn && colorMenu) {
         colorBtn.addEventListener('click', (e) => {
             e.stopPropagation();
+            closePlayerMenu();
             const willOpen = colorMenu.classList.contains('hidden');
             colorMenu.classList.toggle('hidden', !willOpen);
             colorBtn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
@@ -505,13 +656,347 @@ function setupCanvasEvents() {
     // Set initial color
     updateIconColors();
 
-    toolPlayerBtn.addEventListener('click', () => addEntity(getColor(), 'jugador'));
-    toolPorteroBtn.addEventListener('click', () => addEntity(getColor(), 'portero'));
-    document.getElementById('tool-balon').addEventListener('click', () => addEntity(null, null, true));
-    document.getElementById('tool-cono').addEventListener('click', () => addEntity('#f97316', 'cono'));
-    document.getElementById('tool-pica')?.addEventListener('click', () => addEntity('#facc15', 'pica'));
-    document.getElementById('tool-miniporteria')?.addEventListener('click', () => addEntity('#ffffff', 'miniporteria'));
-    document.getElementById('tool-porteria')?.addEventListener('click', () => addEntity('#ffffff', 'porteria'));
+    toolPlayerBtn.addEventListener('click', () => {
+        closePlayerMenu();
+        addEntity(getColor(), 'jugador');
+    });
+    toolPorteroBtn.addEventListener('click', () => {
+        closePlayerMenu();
+        addEntity(getColor(), 'portero');
+    });
+
+    // --- Desplegable de Ficha de Jugador (Dorsal, Nombre debajo, Plantilla y Edición) ---
+    const playerPicker = document.getElementById('tool-player-picker');
+    const playerOptsBtn = document.getElementById('tool-player-opts-btn');
+    const playerMenu = document.getElementById('tool-player-menu');
+    const playerMenuTitle = document.getElementById('tool-player-menu-title');
+    const playerMenuClose = document.getElementById('tool-player-menu-close');
+    const playerSquadSelect = document.getElementById('tool-player-squad-select');
+    const playerDorsalInput = document.getElementById('tool-player-dorsal');
+    const playerNombreInput = document.getElementById('tool-player-nombre');
+    const playerActionsAdd = document.getElementById('tool-player-actions-add');
+    const playerActionsEdit = document.getElementById('tool-player-actions-edit');
+    const btnAddCustomPlayer = document.getElementById('tool-player-add-custom');
+    const btnAddCustomPortero = document.getElementById('tool-portero-add-custom');
+    const btnClearPlayerFields = document.getElementById('tool-player-clear-fields');
+    const btnApplyPlayerEdit = document.getElementById('tool-player-apply-edit');
+    const btnEditPlayerToolbar = document.getElementById('tool-edit-player');
+
+    let editingPlayerTarget = null;
+    let playerFormColor = getColor();
+    let lastOpenedPlayerMenuAt = 0;
+
+    const updatePlayerFormColorUI = (col) => {
+        playerFormColor = col || '#dc2626';
+        document.querySelectorAll('.tool-player-color-opt').forEach(btn => {
+            const isSelected = (btn.getAttribute('data-player-color') || '').toLowerCase() === playerFormColor.toLowerCase();
+            btn.classList.toggle('ring-2', isSelected);
+            btn.classList.toggle('ring-emerald-500', isSelected);
+            btn.classList.toggle('ring-offset-1', isSelected);
+        });
+    };
+
+    const populatePlayerSquadSelect = (dorsalActual = '', nombreActual = '') => {
+        if (!playerSquadSelect) return;
+        playerSquadSelect.innerHTML = '';
+        const defaultOpt = document.createElement('option');
+        defaultOpt.value = '';
+        defaultOpt.textContent = '-- Jugador personalizado --';
+        playerSquadSelect.appendChild(defaultOpt);
+
+        const lista = (todosLosJugadores || [])
+            .filter(j => !equipoIdActivo || !j.equipoId || j.equipoId === equipoIdActivo)
+            .slice()
+            .sort((a, b) => {
+                const dA = Number.isFinite(parseInt(a.dorsal, 10)) ? parseInt(a.dorsal, 10) : 999;
+                const dB = Number.isFinite(parseInt(b.dorsal, 10)) ? parseInt(b.dorsal, 10) : 999;
+                if (dA !== dB) return dA - dB;
+                return String(a.nombre || '').localeCompare(String(b.nombre || ''), 'es');
+            });
+
+        let matchedId = '';
+        lista.forEach(j => {
+            const opt = document.createElement('option');
+            opt.value = j.id;
+            const dStr = j.dorsal !== undefined && j.dorsal !== null && String(j.dorsal).trim() !== '' ? `#${String(j.dorsal).trim()} · ` : '';
+            const posStr = j.posicion ? ` (${j.posicion})` : '';
+            opt.textContent = `${dStr}${j.nombre || 'Jugador'}${posStr}`;
+            opt.dataset.dorsal = j.dorsal !== undefined && j.dorsal !== null ? String(j.dorsal).trim() : '';
+            opt.dataset.nombre = String(j.nombre || '').trim();
+            playerSquadSelect.appendChild(opt);
+
+            if (!matchedId && (dorsalActual || nombreActual)) {
+                if (opt.dataset.dorsal === String(dorsalActual || '').trim() &&
+                    opt.dataset.nombre.toLowerCase() === String(nombreActual || '').trim().toLowerCase()) {
+                    matchedId = j.id;
+                }
+            }
+        });
+        playerSquadSelect.value = matchedId;
+    };
+
+    function closePlayerMenu() {
+        if (playerMenu) playerMenu.classList.add('hidden');
+        if (playerOptsBtn) playerOptsBtn.setAttribute('aria-expanded', 'false');
+        editingPlayerTarget = null;
+    }
+
+    const openPlayerMenu = ({ target = null } = {}) => {
+        if (!playerMenu) return;
+        lastOpenedPlayerMenuAt = Date.now();
+
+        if (colorMenu) colorMenu.classList.add('hidden');
+        if (colorBtn) colorBtn.setAttribute('aria-expanded', 'false');
+        if (materialMenu) materialMenu.classList.add('hidden');
+        if (materialOptsBtn) materialOptsBtn.setAttribute('aria-expanded', 'false');
+        if (rectMenu) rectMenu.classList.add('hidden');
+        if (rectOptsBtn) rectOptsBtn.setAttribute('aria-expanded', 'false');
+        setRectDrawMode(false);
+
+        editingPlayerTarget = target;
+        const dorsalInit = target ? (target.playerDorsal || '') : '';
+        const nombreInit = target ? (target.playerNombre || '') : '';
+        const circleObj = target && target.getObjects ? target.getObjects()[0] : null;
+        const colorInit = target ? (target.playerColor || circleObj?.fill || getColor()) : getColor();
+
+        populatePlayerSquadSelect(dorsalInit, nombreInit);
+        if (playerDorsalInput) playerDorsalInput.value = dorsalInit;
+        if (playerNombreInput) playerNombreInput.value = nombreInit;
+        updatePlayerFormColorUI(colorInit);
+
+        if (target) {
+            if (playerMenuTitle) playerMenuTitle.textContent = target.isPortero ? 'Editar Portero' : 'Editar Jugador';
+            if (playerActionsAdd) playerActionsAdd.classList.add('hidden');
+            if (playerActionsEdit) playerActionsEdit.classList.remove('hidden');
+        } else {
+            if (playerMenuTitle) playerMenuTitle.textContent = 'Ficha con dorsal y nombre';
+            if (playerActionsAdd) playerActionsAdd.classList.remove('hidden');
+            if (playerActionsEdit) playerActionsEdit.classList.add('hidden');
+        }
+
+        playerMenu.classList.remove('hidden');
+        if (playerOptsBtn) playerOptsBtn.setAttribute('aria-expanded', target ? 'false' : 'true');
+        setTimeout(() => {
+            if (playerDorsalInput) {
+                playerDorsalInput.focus();
+                playerDorsalInput.select();
+            }
+        }, 15);
+    };
+
+    const updateEditPlayerToolbarBtn = () => {
+        if (!btnEditPlayerToolbar || !canvas) return;
+        const active = canvas.getActiveObject();
+        const show = Boolean(active && active.isPlayer);
+        btnEditPlayerToolbar.classList.toggle('hidden', !show);
+    };
+
+    if (playerOptsBtn && playerMenu) {
+        playerOptsBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const isOpen = !playerMenu.classList.contains('hidden');
+            if (isOpen && !editingPlayerTarget) {
+                closePlayerMenu();
+            } else {
+                openPlayerMenu({ target: null });
+            }
+        });
+        playerMenu.addEventListener('click', (e) => e.stopPropagation());
+        document.addEventListener('click', (e) => {
+            if (Date.now() - lastOpenedPlayerMenuAt < 350) return;
+            if (playerPicker && !playerPicker.contains(e.target) && (!btnEditPlayerToolbar || !btnEditPlayerToolbar.contains(e.target))) {
+                closePlayerMenu();
+            }
+        });
+    }
+
+    if (playerMenuClose) {
+        playerMenuClose.addEventListener('click', (e) => {
+            e.stopPropagation();
+            closePlayerMenu();
+        });
+    }
+
+    if (btnEditPlayerToolbar) {
+        btnEditPlayerToolbar.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const active = canvas ? canvas.getActiveObject() : null;
+            if (active && active.isPlayer) {
+                openPlayerMenu({ target: active });
+            }
+        });
+    }
+
+    if (playerSquadSelect) {
+        playerSquadSelect.addEventListener('change', () => {
+            const selOpt = playerSquadSelect.options[playerSquadSelect.selectedIndex];
+            if (!selOpt || !selOpt.value) return;
+            if (playerDorsalInput) playerDorsalInput.value = (selOpt.dataset.dorsal || '').slice(0, 4);
+            if (playerNombreInput) playerNombreInput.value = (selOpt.dataset.nombre || '').slice(0, 22);
+        });
+    }
+
+    document.querySelectorAll('.tool-player-color-opt').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const chosen = btn.getAttribute('data-player-color') || '#dc2626';
+            updatePlayerFormColorUI(chosen);
+            if (!editingPlayerTarget && colorInput) {
+                colorInput.value = chosen;
+                updateIconColors();
+            }
+        });
+    });
+
+    const submitAddCustomPlayer = (roleType) => {
+        const dorsal = playerDorsalInput ? playerDorsalInput.value : '';
+        const nombre = playerNombreInput ? playerNombreInput.value : '';
+        addEntity(playerFormColor || getColor(), roleType, false, { dorsal, nombre });
+        closePlayerMenu();
+    };
+
+    const submitEditCustomPlayer = () => {
+        if (!editingPlayerTarget) return;
+        const dorsal = playerDorsalInput ? playerDorsalInput.value : '';
+        const nombre = playerNombreInput ? playerNombreInput.value : '';
+        updatePlayerGroup(editingPlayerTarget, {
+            color: playerFormColor,
+            dorsal,
+            nombre
+        });
+        closePlayerMenu();
+    };
+
+    if (btnAddCustomPlayer) {
+        btnAddCustomPlayer.addEventListener('click', () => submitAddCustomPlayer('jugador'));
+    }
+    if (btnAddCustomPortero) {
+        btnAddCustomPortero.addEventListener('click', () => submitAddCustomPlayer('portero'));
+    }
+    if (btnApplyPlayerEdit) {
+        btnApplyPlayerEdit.addEventListener('click', submitEditCustomPlayer);
+    }
+    if (btnClearPlayerFields) {
+        btnClearPlayerFields.addEventListener('click', () => {
+            if (playerSquadSelect) playerSquadSelect.value = '';
+            if (playerDorsalInput) playerDorsalInput.value = '';
+            if (playerNombreInput) playerNombreInput.value = '';
+            if (editingPlayerTarget) {
+                submitEditCustomPlayer();
+            }
+        });
+    }
+
+    [playerDorsalInput, playerNombreInput].forEach(inp => {
+        if (!inp) return;
+        inp.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                if (editingPlayerTarget) submitEditCustomPlayer();
+                else submitAddCustomPlayer('jugador');
+            } else if (e.key === 'Escape') {
+                e.preventDefault();
+                closePlayerMenu();
+            }
+        });
+    });
+
+    // --- Selector unificado de Material (Balón, Cono, Pica, Mini Portería, Portería Grande) ---
+    const materialItems = {
+        balon: {
+            title: 'Añadir Balón',
+            iconHTML: '⚽',
+            btnClasses: 'text-slate-800 bg-white hover:bg-slate-100',
+            add: () => addEntity(null, null, true)
+        },
+        cono: {
+            title: 'Añadir Cono',
+            iconHTML: '<i class="fa-solid fa-triangle-exclamation text-orange-600"></i>',
+            btnClasses: 'text-orange-600 bg-orange-50 hover:bg-orange-100',
+            add: () => addEntity('#f97316', 'cono')
+        },
+        pica: {
+            title: 'Añadir Pica (doble clic para girar)',
+            iconHTML: '<svg class="w-4 h-4 text-amber-600" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="10.5" y="2.5" width="3" height="16.5" rx="1.5" fill="currentColor" stroke="#92400e" stroke-width="1"/><rect x="10.5" y="4.5" width="3" height="3" fill="#ffffff"/><ellipse cx="12" cy="19.8" rx="4.5" ry="2" fill="#1e293b"/></svg>',
+            btnClasses: 'text-amber-600 bg-amber-50 hover:bg-amber-100',
+            add: () => addEntity('#facc15', 'pica')
+        },
+        miniporteria: {
+            title: 'Añadir Mini Portería (doble clic para girar)',
+            iconHTML: '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="6" y="9" width="12" height="7" fill="#e2e8f0" stroke="#94a3b8" stroke-width="1" stroke-dasharray="2 1.5"/><path d="M6 17V9H18V17" stroke="#1e293b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+            btnClasses: 'text-slate-700 bg-white hover:bg-slate-100',
+            add: () => addEntity('#ffffff', 'miniporteria')
+        },
+        porteria: {
+            title: 'Añadir Portería Grande (doble clic para girar)',
+            iconHTML: '<svg class="w-4 h-4" viewBox="0 0 28 24" fill="none" aria-hidden="true"><rect x="2.5" y="5.5" width="23" height="12" fill="#e2e8f0" stroke="#94a3b8" stroke-width="1"/><path d="M8 5.5V17.5M14 5.5V17.5M20 5.5V17.5M2.5 11.5H25.5" stroke="#cbd5e1" stroke-width="1"/><path d="M2.5 18.5V5.5H25.5V18.5" stroke="#0f172a" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+            btnClasses: 'text-slate-700 bg-white hover:bg-slate-100',
+            add: () => addEntity('#ffffff', 'porteria')
+        }
+    };
+    let activeMaterialType = 'balon';
+
+    const materialPicker = document.getElementById('tool-material-picker');
+    const materialBtn = document.getElementById('tool-material');
+    const materialIcon = document.getElementById('tool-material-icon');
+    const materialOptsBtn = document.getElementById('tool-material-opts-btn');
+    const materialMenu = document.getElementById('tool-material-menu');
+
+    const updateMaterialUI = () => {
+        const cfg = materialItems[activeMaterialType] || materialItems.balon;
+        if (materialIcon) materialIcon.innerHTML = cfg.iconHTML;
+        if (materialBtn) {
+            materialBtn.title = cfg.title;
+            materialBtn.className = `p-1.5 md:p-2 border border-r-0 rounded-l-md flex items-center justify-center transition-colors min-w-[30px] md:min-w-[34px] ${cfg.btnClasses}`;
+        }
+        if (materialMenu) {
+            materialMenu.querySelectorAll('.tool-material-opt').forEach(opt => {
+                const isSelected = opt.getAttribute('data-material') === activeMaterialType;
+                opt.classList.toggle('bg-emerald-50', isSelected);
+                opt.classList.toggle('border-emerald-200', isSelected);
+                opt.classList.toggle('text-emerald-700', isSelected);
+                opt.classList.toggle('border-transparent', !isSelected);
+            });
+        }
+    };
+
+    if (materialBtn) {
+        materialBtn.addEventListener('click', () => {
+            if (materialMenu) materialMenu.classList.add('hidden');
+            if (materialOptsBtn) materialOptsBtn.setAttribute('aria-expanded', 'false');
+            const cfg = materialItems[activeMaterialType] || materialItems.balon;
+            cfg.add();
+        });
+    }
+
+    if (materialOptsBtn && materialMenu) {
+        materialOptsBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            closePlayerMenu();
+            const willOpen = materialMenu.classList.contains('hidden');
+            materialMenu.classList.toggle('hidden', !willOpen);
+            materialOptsBtn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+        });
+        materialMenu.addEventListener('click', (e) => e.stopPropagation());
+        materialMenu.querySelectorAll('.tool-material-opt').forEach(optBtn => {
+            optBtn.addEventListener('click', () => {
+                const mat = optBtn.getAttribute('data-material');
+                if (mat && materialItems[mat]) {
+                    activeMaterialType = mat;
+                    updateMaterialUI();
+                    materialItems[mat].add();
+                }
+                materialMenu.classList.add('hidden');
+                materialOptsBtn.setAttribute('aria-expanded', 'false');
+            });
+        });
+        document.addEventListener('click', (e) => {
+            if (materialPicker && !materialPicker.contains(e.target)) {
+                materialMenu.classList.add('hidden');
+                materialOptsBtn.setAttribute('aria-expanded', 'false');
+            }
+        });
+    }
+    updateMaterialUI();
 
     // --- Herramienta Rectángulo (trama, color, grosor) ---
     const rectConfig = {
@@ -659,12 +1144,17 @@ function setupCanvasEvents() {
 
     document.addEventListener('pizarra-reset-tools', () => {
         setRectDrawMode(false);
+        closePlayerMenu();
+        if (btnEditPlayerToolbar) btnEditPlayerToolbar.classList.add('hidden');
         if (rectMenu) rectMenu.classList.add('hidden');
         if (rectOptsBtn) rectOptsBtn.setAttribute('aria-expanded', 'false');
+        if (materialMenu) materialMenu.classList.add('hidden');
+        if (materialOptsBtn) materialOptsBtn.setAttribute('aria-expanded', 'false');
     });
 
     if (rectBtn) {
         rectBtn.addEventListener('click', () => {
+            closePlayerMenu();
             if (rectMenu) rectMenu.classList.add('hidden');
             if (rectOptsBtn) rectOptsBtn.setAttribute('aria-expanded', 'false');
             setRectDrawMode(!isDrawingRectMode);
@@ -674,6 +1164,7 @@ function setupCanvasEvents() {
     if (rectOptsBtn && rectMenu) {
         rectOptsBtn.addEventListener('click', (e) => {
             e.stopPropagation();
+            closePlayerMenu();
             const willOpen = rectMenu.classList.contains('hidden');
             rectMenu.classList.toggle('hidden', !willOpen);
             rectOptsBtn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
@@ -740,24 +1231,30 @@ function setupCanvasEvents() {
 
     document.getElementById('tool-limpiar').addEventListener('click', async () => {
         if(await confirmarAccion('¿Limpiar toda la pizarra?')) {
+            closePlayerMenu();
             canvas.clear();
             const type = document.getElementById('pizarra-fondo').value;
             drawField(type);
             resizeCanvas();
             currentStep = 1;
             updateStepUI();
+            updateEditPlayerToolbarBtn();
             saveState();
         }
     });
 
     document.getElementById('tool-undo').addEventListener('click', () => {
+        closePlayerMenu();
         undo();
+        if (btnEditPlayerToolbar) btnEditPlayerToolbar.classList.add('hidden');
     });
 
     document.getElementById('tool-borrar').addEventListener('click', () => {
         const activeObject = canvas.getActiveObject();
         if (activeObject && !activeObject.isFieldLine) {
+            closePlayerMenu();
             canvas.remove(activeObject);
+            updateEditPlayerToolbarBtn();
             saveState();
         }
     });
@@ -880,8 +1377,17 @@ function setupCanvasEvents() {
         });
     };
 
-    canvas.on('selection:created', disableControls);
-    canvas.on('selection:updated', disableControls);
+    canvas.on('selection:created', (e) => {
+        disableControls(e);
+        updateEditPlayerToolbarBtn();
+    });
+    canvas.on('selection:updated', (e) => {
+        disableControls(e);
+        updateEditPlayerToolbarBtn();
+    });
+    canvas.on('selection:cleared', () => {
+        updateEditPlayerToolbarBtn();
+    });
 
     let lastClickTime = 0;
     let lastClickedTarget = null;
@@ -914,6 +1420,15 @@ function setupCanvasEvents() {
                 // Reset to avoid tripple clicks causing multiple rotations
                 lastClickTime = 0;
                 lastClickedTarget = null;
+                return;
+            }
+        }
+        if (e.target && e.target.isPlayer && !e.target.isPortero && !(e.e && e.e.button === 2)) {
+            let isDblClick = (now - lastClickTime < 320) && (lastClickedTarget === e.target);
+            if (isDblClick) {
+                lastClickTime = 0;
+                lastClickedTarget = null;
+                openPlayerMenu({ target: e.target });
                 return;
             }
         }
@@ -984,11 +1499,17 @@ function setupCanvasEvents() {
     });
 
     document.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape' && isDrawingRectMode) {
-            setRectDrawMode(false);
-            return;
+        if (e.key === 'Escape') {
+            if (playerMenu && !playerMenu.classList.contains('hidden')) {
+                closePlayerMenu();
+                return;
+            }
+            if (isDrawingRectMode) {
+                setRectDrawMode(false);
+                return;
+            }
         }
-        if (e.target.tagName !== 'INPUT' && e.target.tagName !== 'TEXTAREA') {
+        if (e.target.tagName !== 'INPUT' && e.target.tagName !== 'TEXTAREA' && e.target.tagName !== 'SELECT') {
             if ((e.ctrlKey || e.metaKey) && e.key === 'z') {
                 e.preventDefault();
                 undo();

@@ -40,6 +40,7 @@ function obtenerSnapshotEjercicioModal() {
         pizarraFondo: document.getElementById('pizarra-fondo').value || 'completo',
         pizarraState: canvas ? JSON.stringify(canvas.toJSON([
             'id', 'isPlayer', 'isBall', 'isCone', 'isPortero', 'isPica', 'isMiniPorteria', 'isPorteria', 'isZonaRect', 'rectTrama', 'strokeUniform',
+            'playerDorsal', 'playerNombre', 'playerColor',
             'keyframes', 'isFieldLine', 'hasControls', 'hasBorders', 'lockScalingX', 'lockScalingY', 'lockRotation'
         ])) : null
     };
@@ -148,7 +149,7 @@ export function initEjercicios() {
             material: document.getElementById('input-material').value,
             descripcion: document.getElementById('input-descripcion').value,
             pizarraFondo: document.getElementById('pizarra-fondo').value,
-            pizarraState: canvas ? JSON.stringify(canvas.toJSON(['id', 'isPlayer', 'isBall', 'isCone', 'isPortero', 'isPica', 'isMiniPorteria', 'isPorteria', 'isZonaRect', 'rectTrama', 'strokeUniform', 'keyframes', 'isFieldLine', 'hasControls', 'hasBorders', 'lockScalingX', 'lockScalingY', 'lockRotation'])) : null,
+            pizarraState: canvas ? JSON.stringify(canvas.toJSON(['id', 'isPlayer', 'isBall', 'isCone', 'isPortero', 'isPica', 'isMiniPorteria', 'isPorteria', 'isZonaRect', 'rectTrama', 'strokeUniform', 'playerDorsal', 'playerNombre', 'playerColor', 'keyframes', 'isFieldLine', 'hasControls', 'hasBorders', 'lockScalingX', 'lockScalingY', 'lockRotation'])) : null,
             pizarraImage: canvas ? canvas.toDataURL({ format: 'png', quality: 0.8, multiplier: 0.5 }) : null
         };
         if (!data.nombre) return alert("Rellena el nombre");

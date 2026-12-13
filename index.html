@@ -1180,31 +1180,114 @@
                                             <button type="button" data-color="#9333ea" class="tool-color-opt w-6 h-6 rounded border border-black/15 hover:scale-110 transition-transform" style="background-color: #9333ea;" title="Morado"></button>
                                         </div>
                                     </div>
-                                    <button type="button" id="tool-player" class="p-1.5 md:p-2 bg-white hover:bg-slate-100 text-slate-700 rounded-md flex items-center justify-center border transition-colors" title="Añadir Jugador"><i class="fa-solid fa-user"></i></button>
-                                    <button type="button" id="tool-portero" class="p-1.5 md:p-2 bg-white hover:bg-slate-100 text-slate-700 rounded-md flex items-center justify-center border transition-colors" title="Añadir Portero"><i class="fa-solid fa-user-shield"></i></button>
+                                    <div id="tool-player-picker" class="relative flex items-center">
+                                        <button type="button" id="tool-player" class="p-1.5 md:p-2 bg-white hover:bg-slate-100 text-slate-700 border border-r-0 rounded-l-md flex items-center justify-center transition-colors" title="Añadir Jugador rápido (flecha para dorsal/nombre o plantilla)"><i class="fa-solid fa-user"></i></button>
+                                        <button type="button" id="tool-player-opts-btn" class="px-1 py-1.5 md:py-2 bg-white hover:bg-slate-100 text-slate-500 border rounded-r-md flex items-center justify-center transition-colors" title="Añadir jugador con dorsal y nombre o desde plantilla" aria-haspopup="true" aria-expanded="false">
+                                            <i class="fa-solid fa-chevron-down text-[9px]"></i>
+                                        </button>
+                                        <div id="tool-player-menu" class="hidden absolute left-0 top-full mt-1.5 z-30 bg-white border border-slate-200 rounded-xl shadow-xl p-3 w-64 space-y-2.5">
+                                            <div class="flex items-center justify-between border-b border-slate-100 pb-1.5">
+                                                <span id="tool-player-menu-title" class="text-[11px] font-bold uppercase tracking-wide text-slate-700">Ficha con dorsal y nombre</span>
+                                                <button type="button" id="tool-player-menu-close" class="text-slate-400 hover:text-slate-600 p-0.5 leading-none" title="Cerrar"><i class="fa-solid fa-xmark text-xs"></i></button>
+                                            </div>
+                                            <div id="tool-player-squad-wrap">
+                                                <label for="tool-player-squad-select" class="block text-[10px] font-bold uppercase tracking-wide text-slate-500 mb-1">Elegir de la plantilla</label>
+                                                <select id="tool-player-squad-select" class="w-full px-2 py-1.5 border border-slate-200 rounded-lg text-xs text-slate-700 bg-slate-50 focus:bg-white focus:outline-none focus:ring-1 focus:ring-emerald-500">
+                                                    <option value="">-- Jugador personalizado --</option>
+                                                </select>
+                                            </div>
+                                            <div class="grid grid-cols-3 gap-2">
+                                                <div class="col-span-1">
+                                                    <label for="tool-player-dorsal" class="block text-[10px] font-bold uppercase tracking-wide text-slate-500 mb-1">Dorsal</label>
+                                                    <input type="text" id="tool-player-dorsal" maxlength="4" class="w-full px-2 py-1.5 border border-slate-200 rounded-lg text-xs font-bold text-center text-slate-800 focus:outline-none focus:ring-1 focus:ring-emerald-500" placeholder="Ej. 10">
+                                                </div>
+                                                <div class="col-span-2">
+                                                    <label for="tool-player-nombre" class="block text-[10px] font-bold uppercase tracking-wide text-slate-500 mb-1">Nombre debajo</label>
+                                                    <input type="text" id="tool-player-nombre" maxlength="22" class="w-full px-2 py-1.5 border border-slate-200 rounded-lg text-xs text-slate-800 focus:outline-none focus:ring-1 focus:ring-emerald-500" placeholder="Ej. Carlos">
+                                                </div>
+                                            </div>
+                                            <div>
+                                                <div class="text-[10px] font-bold uppercase tracking-wide text-slate-500 mb-1">Color de la ficha</div>
+                                                <div class="flex items-center gap-1.5">
+                                                    <button type="button" data-player-color="#dc2626" class="tool-player-color-opt w-5 h-5 rounded border border-black/15 hover:scale-110 transition-transform" style="background-color: #dc2626;" title="Rojo"></button>
+                                                    <button type="button" data-player-color="#2563eb" class="tool-player-color-opt w-5 h-5 rounded border border-black/15 hover:scale-110 transition-transform" style="background-color: #2563eb;" title="Azul"></button>
+                                                    <button type="button" data-player-color="#eab308" class="tool-player-color-opt w-5 h-5 rounded border border-black/15 hover:scale-110 transition-transform" style="background-color: #eab308;" title="Amarillo"></button>
+                                                    <button type="button" data-player-color="#1e293b" class="tool-player-color-opt w-5 h-5 rounded border border-black/15 hover:scale-110 transition-transform" style="background-color: #1e293b;" title="Negro"></button>
+                                                    <button type="button" data-player-color="#16a34a" class="tool-player-color-opt w-5 h-5 rounded border border-black/15 hover:scale-110 transition-transform" style="background-color: #16a34a;" title="Verde"></button>
+                                                    <button type="button" data-player-color="#9333ea" class="tool-player-color-opt w-5 h-5 rounded border border-black/15 hover:scale-110 transition-transform" style="background-color: #9333ea;" title="Morado"></button>
+                                                </div>
+                                            </div>
+                                            <div id="tool-player-actions-add" class="pt-1.5 border-t border-slate-100 flex items-center gap-1.5">
+                                                <button type="button" id="tool-player-add-custom" class="flex-1 py-1.5 px-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-md text-xs font-semibold transition-colors">
+                                                    <i class="fa-solid fa-user-plus mr-1"></i>Añadir Jugador
+                                                </button>
+                                                <button type="button" id="tool-portero-add-custom" class="py-1.5 px-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-md text-xs font-semibold transition-colors" title="Añadir como Portero">
+                                                    <i class="fa-solid fa-user-shield mr-1"></i>Portero
+                                                </button>
+                                            </div>
+                                            <div id="tool-player-actions-edit" class="hidden pt-1.5 border-t border-slate-100 flex items-center gap-1.5">
+                                                <button type="button" id="tool-player-clear-fields" class="py-1.5 px-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-md text-xs font-semibold transition-colors" title="Quitar dorsal y nombre (volver a icono)">
+                                                    Sin texto
+                                                </button>
+                                                <button type="button" id="tool-player-apply-edit" class="flex-1 py-1.5 px-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-md text-xs font-semibold transition-colors">
+                                                    <i class="fa-solid fa-check mr-1"></i>Guardar ficha
+                                                </button>
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <button type="button" id="tool-portero" class="p-1.5 md:p-2 bg-white hover:bg-slate-100 text-slate-700 rounded-md flex items-center justify-center border transition-colors" title="Añadir Portero (doble clic para girar 90°)"><i class="fa-solid fa-user-shield"></i></button>
+                                    <button type="button" id="tool-edit-player" class="hidden p-1.5 md:p-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-300 rounded-md flex items-center justify-center gap-1 transition-colors text-xs font-semibold" title="Editar dorsal, nombre o color de la ficha seleccionada">
+                                        <i class="fa-solid fa-id-card"></i>
+                                        <span class="hidden sm:inline">Ficha</span>
+                                    </button>
                                     
-                                    <button type="button" id="tool-balon" class="p-1.5 md:p-2 bg-white hover:bg-slate-100 text-slate-800 rounded-md flex items-center justify-center border transition-colors" title="Añadir Balón">⚽</button>
-                                    <button type="button" id="tool-cono" class="p-1.5 md:p-2 bg-orange-100 hover:bg-orange-200 text-orange-600 rounded-md flex items-center justify-center transition-colors" title="Añadir Cono"><i class="fa-solid fa-triangle-exclamation"></i></button>
-                                    <button type="button" id="tool-pica" class="p-1.5 md:p-2 bg-amber-50 hover:bg-amber-100 text-amber-600 border border-amber-200 rounded-md flex items-center justify-center transition-colors" title="Añadir Pica (doble clic para girar)">
-                                        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                                            <rect x="10.5" y="2.5" width="3" height="16.5" rx="1.5" fill="currentColor" stroke="#92400e" stroke-width="1"/>
-                                            <rect x="10.5" y="4.5" width="3" height="3" fill="#ffffff"/>
-                                            <ellipse cx="12" cy="19.8" rx="4.5" ry="2" fill="#1e293b"/>
-                                        </svg>
-                                    </button>
-                                    <button type="button" id="tool-miniporteria" class="p-1.5 md:p-2 bg-white hover:bg-slate-100 text-slate-700 border rounded-md flex items-center justify-center transition-colors" title="Añadir Mini Portería (doble clic para girar)">
-                                        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                                            <rect x="6" y="9" width="12" height="7" fill="#e2e8f0" stroke="#94a3b8" stroke-width="1" stroke-dasharray="2 1.5"/>
-                                            <path d="M6 17V9H18V17" stroke="#1e293b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-                                        </svg>
-                                    </button>
-                                    <button type="button" id="tool-porteria" class="p-1.5 md:p-2 bg-white hover:bg-slate-100 text-slate-700 border rounded-md flex items-center justify-center transition-colors" title="Añadir Portería Grande (doble clic para girar)">
-                                        <svg class="w-5 h-4" viewBox="0 0 28 24" fill="none" aria-hidden="true">
-                                            <rect x="2.5" y="5.5" width="23" height="12" fill="#e2e8f0" stroke="#94a3b8" stroke-width="1"/>
-                                            <path d="M8 5.5V17.5M14 5.5V17.5M20 5.5V17.5M2.5 11.5H25.5" stroke="#cbd5e1" stroke-width="1"/>
-                                            <path d="M2.5 18.5V5.5H25.5V18.5" stroke="#0f172a" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
-                                        </svg>
-                                    </button>
+                                    <div id="tool-material-picker" class="relative flex items-center">
+                                        <button type="button" id="tool-material" class="p-1.5 md:p-2 bg-white hover:bg-slate-100 text-slate-800 border border-r-0 rounded-l-md flex items-center justify-center transition-colors min-w-[30px] md:min-w-[34px]" title="Añadir Balón">
+                                            <span id="tool-material-icon" class="flex items-center justify-center leading-none">⚽</span>
+                                        </button>
+                                        <button type="button" id="tool-material-opts-btn" class="px-1 py-1.5 md:py-2 bg-white hover:bg-slate-100 text-slate-500 border rounded-r-md flex items-center justify-center transition-colors" title="Elegir material (balón, cono, pica, porterías)" aria-haspopup="true" aria-expanded="false">
+                                            <i class="fa-solid fa-chevron-down text-[9px]"></i>
+                                        </button>
+                                        <div id="tool-material-menu" class="hidden absolute left-0 top-full mt-1.5 z-30 bg-white border border-slate-200 rounded-xl shadow-xl p-1.5 w-48 space-y-1">
+                                            <button type="button" data-material="balon" class="tool-material-opt w-full px-2.5 py-2 rounded-lg border border-transparent hover:bg-slate-50 text-slate-700 flex items-center gap-2.5 text-xs font-semibold transition-colors">
+                                                <span class="w-5 h-5 flex items-center justify-center text-sm shrink-0">⚽</span>
+                                                <span>Balón</span>
+                                            </button>
+                                            <button type="button" data-material="cono" class="tool-material-opt w-full px-2.5 py-2 rounded-lg border border-transparent hover:bg-slate-50 text-slate-700 flex items-center gap-2.5 text-xs font-semibold transition-colors">
+                                                <span class="w-5 h-5 rounded flex items-center justify-center bg-orange-100 text-orange-600 shrink-0"><i class="fa-solid fa-triangle-exclamation text-xs"></i></span>
+                                                <span>Cono</span>
+                                            </button>
+                                            <button type="button" data-material="pica" class="tool-material-opt w-full px-2.5 py-2 rounded-lg border border-transparent hover:bg-slate-50 text-slate-700 flex items-center gap-2.5 text-xs font-semibold transition-colors" title="Doble clic para girar">
+                                                <span class="w-5 h-5 rounded flex items-center justify-center bg-amber-50 text-amber-600 border border-amber-200 shrink-0">
+                                                    <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                                                        <rect x="10.5" y="2.5" width="3" height="16.5" rx="1.5" fill="currentColor" stroke="#92400e" stroke-width="1"/>
+                                                        <rect x="10.5" y="4.5" width="3" height="3" fill="#ffffff"/>
+                                                        <ellipse cx="12" cy="19.8" rx="4.5" ry="2" fill="#1e293b"/>
+                                                    </svg>
+                                                </span>
+                                                <span>Pica</span>
+                                            </button>
+                                            <button type="button" data-material="miniporteria" class="tool-material-opt w-full px-2.5 py-2 rounded-lg border border-transparent hover:bg-slate-50 text-slate-700 flex items-center gap-2.5 text-xs font-semibold transition-colors" title="Doble clic para girar">
+                                                <span class="w-5 h-5 rounded flex items-center justify-center bg-slate-100 text-slate-700 shrink-0">
+                                                    <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                                                        <rect x="6" y="9" width="12" height="7" fill="#e2e8f0" stroke="#94a3b8" stroke-width="1" stroke-dasharray="2 1.5"/>
+                                                        <path d="M6 17V9H18V17" stroke="#1e293b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                                                    </svg>
+                                                </span>
+                                                <span>Mini Portería</span>
+                                            </button>
+                                            <button type="button" data-material="porteria" class="tool-material-opt w-full px-2.5 py-2 rounded-lg border border-transparent hover:bg-slate-50 text-slate-700 flex items-center gap-2.5 text-xs font-semibold transition-colors" title="Doble clic para girar">
+                                                <span class="w-5 h-5 rounded flex items-center justify-center bg-slate-100 text-slate-700 shrink-0">
+                                                    <svg class="w-4 h-3.5" viewBox="0 0 28 24" fill="none" aria-hidden="true">
+                                                        <rect x="2.5" y="5.5" width="23" height="12" fill="#e2e8f0" stroke="#94a3b8" stroke-width="1"/>
+                                                        <path d="M8 5.5V17.5M14 5.5V17.5M20 5.5V17.5M2.5 11.5H25.5" stroke="#cbd5e1" stroke-width="1"/>
+                                                        <path d="M2.5 18.5V5.5H25.5V18.5" stroke="#0f172a" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+                                                    </svg>
+                                                </span>
+                                                <span>Portería Grande</span>
+                                            </button>
+                                        </div>
+                                    </div>
                                     <div id="tool-rect-picker" class="relative flex items-center">
                                         <button type="button" id="tool-rect" class="p-1.5 md:p-2 bg-white hover:bg-slate-100 text-slate-700 border border-r-0 rounded-l-md flex items-center justify-center transition-colors" title="Dibujar Rectángulo (arrastra en el campo o haz clic)">
                                             <svg id="tool-rect-icon" class="w-4 h-4" viewBox="0 0 24 24" fill="none" aria-hidden="true">
