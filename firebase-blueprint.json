@@ -9,6 +9,14 @@
           "type": "string",
           "description": "ID del usuario propietario (Firebase Auth UID)"
         },
+        "creadoPorNombre": {
+          "type": "string",
+          "description": "Nombre público del creador del equipo"
+        },
+        "creadoPorEmail": {
+          "type": "string",
+          "description": "Correo electrónico del creador del equipo"
+        },
         "nombre": {
           "type": "string"
         },

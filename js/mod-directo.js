@@ -2,7 +2,7 @@ import { db, collection, addDoc, onSnapshot, doc, updateDoc, arrayRemove, arrayU
 import { mostrarNotificacion, confirmarAccion, extraerTiempoEfemeride, compararEfemeridesDesc, formatearTiempoAnotado } from './ui.js';
 import { todosLosJugadores, equipoIdActivo, setEquipoActivo } from './mod-jugadores.js';
 import { getGlobalAcciones, getGlobalAccionesRival } from './mod-configuracion.js';
-import { todosLosEquipos } from './mod-equipos.js';
+import { todosLosEquipos, getRolActual } from './mod-equipos.js';
 import { todosLosPartidos, abrirEdicionPartido, abrirModalAccionPartido, recalcularResultadoPartido } from './mod-partidos.js';
 
 let partidoIdActivo = null;
@@ -396,7 +396,7 @@ function sincronizarTitularesEnCampo() {
 
     if (!sonIguales) {
         partidoObj.enCampo = calculados;
-        if (partidoIdActivo) {
+        if (partidoIdActivo && getRolActual() !== 'viewer') {
             updateDoc(doc(db, 'partidos', partidoIdActivo), { enCampo: calculados })
                 .catch(e => console.error('Error al sincronizar titulares en campo:', e));
         }
@@ -1548,7 +1548,7 @@ function updateMarcadorDirecto() {
             resultadoStr = `${golesMios} - ${golesRival}`;
         }
         
-        if (partidoObj.resultado !== resultadoStr) {
+        if (partidoObj.resultado !== resultadoStr && getRolActual() !== 'viewer') {
             updateDoc(doc(db, 'partidos', partidoIdActivo), { resultado: resultadoStr }).catch(e => console.error(e));
         }
     }

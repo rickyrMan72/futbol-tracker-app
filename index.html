@@ -103,6 +103,18 @@
             </div>
         </header>
 
+        <div id="superadmin-readonly-banner" class="hidden bg-amber-50 border-b border-amber-200 px-4 sm:px-6 py-2 text-xs sm:text-sm text-amber-900 flex flex-wrap items-center justify-between gap-2 shrink-0">
+            <div class="flex items-center gap-2 min-w-0">
+                <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-200/80 text-amber-900 text-[11px] font-bold uppercase tracking-wide shrink-0">
+                    <i class="fa-solid fa-eye"></i> Solo lectura
+                </span>
+                <span id="superadmin-readonly-text" class="truncate font-medium"></span>
+            </div>
+            <button id="btn-exit-superadmin-readonly" type="button" class="px-2.5 py-1 bg-white hover:bg-amber-100 text-amber-900 border border-amber-300 rounded-lg text-xs font-semibold transition-colors shrink-0">
+                <i class="fa-solid fa-arrow-rotate-left mr-1"></i> Volver a mis equipos
+            </button>
+        </div>
+
         <main class="flex-1 overflow-y-auto p-6 lg:p-8 bg-slate-50 relative">
             
             <!-- VISTA 1: DASHBOARD -->
@@ -558,6 +570,45 @@
                         
                         <button id="btn-config-global-acciones" class="require-admin bg-emerald-50 hover:bg-emerald-100 text-emerald-600 px-4 py-2 rounded-lg font-medium transition-colors border border-emerald-200 flex items-center"><i class="fa-solid fa-bolt mr-2 w-5"></i> Configurar Acciones por Defecto</button>
                         <p class="text-xs text-amber-600 mt-2 font-medium hidden" id="config-admin-warning">Solo el administrador del equipo puede modificar la configuración global.</p>
+                    </div>
+
+                    <!-- Superadmin Read-Only Panel -->
+                    <div id="panel-superadmin-equipos" class="require-superadmin bg-white rounded-2xl p-6 border border-amber-200 shadow-sm">
+                        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+                            <div>
+                                <h3 class="text-lg font-bold text-slate-800 flex items-center gap-2">
+                                    <i class="fa-solid fa-user-shield text-amber-500"></i> Panel Superadmin (Solo Lectura)
+                                </h3>
+                                <p class="text-sm text-slate-500 mt-0.5">Visualiza todos los equipos creados en la aplicación y quién los ha creado. Al abrir un equipo de otro usuario se activará el modo solo lectura.</p>
+                            </div>
+                            <span id="superadmin-equipos-count" class="px-3 py-1 rounded-full bg-amber-50 text-amber-800 border border-amber-200 text-xs font-bold self-start sm:self-center shrink-0">0 equipos</span>
+                        </div>
+
+                        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+                            <div class="relative flex-1">
+                                <i class="fa-solid fa-magnifying-glass text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 text-xs"></i>
+                                <input id="input-superadmin-search-equipo" type="text" placeholder="Buscar por equipo, creador, email o temporada..." class="w-full pl-8 pr-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-amber-500">
+                            </div>
+                            <label class="flex items-center gap-2 text-xs sm:text-sm text-slate-600 font-medium cursor-pointer select-none shrink-0">
+                                <input id="chk-superadmin-select-all" type="checkbox" class="rounded text-amber-600 focus:ring-amber-500">
+                                Mostrar todos en selector superior
+                            </label>
+                        </div>
+
+                        <div class="overflow-x-auto border border-slate-200 rounded-xl">
+                            <table class="min-w-full divide-y divide-slate-200 text-left text-sm text-slate-600">
+                                <thead class="bg-slate-50 text-slate-700 uppercase text-[11px] font-bold tracking-wider">
+                                    <tr>
+                                        <th scope="col" class="px-4 py-3">Equipo</th>
+                                        <th scope="col" class="px-4 py-3">Creado por</th>
+                                        <th scope="col" class="px-4 py-3 text-center">Miembros</th>
+                                        <th scope="col" class="px-4 py-3 text-center">Acceso</th>
+                                        <th scope="col" class="px-4 py-3 text-right">Acción</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="superadmin-equipos-list" class="divide-y divide-slate-100 bg-white"></tbody>
+                            </table>
+                        </div>
                     </div>
                 </div>
             </div>
