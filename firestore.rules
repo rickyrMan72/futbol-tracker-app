@@ -32,6 +32,33 @@ service cloud.firestore {
       allow write: if false; 
     }
 
+    function isValidEvaluacion(data, equipoId) {
+      return data.keys().hasAll(['equipoId', 'jugadorId', 'ownerId', 'fecha', 'perfil', 'puntuaciones'])
+        && data.keys().hasOnly([
+          'equipoId', 'jugadorId', 'ownerId', 'fecha', 'mes', 'mesNombre', 'periodo',
+          'perfil', 'entrenador', 'academiaSubtitulo', 'academiaPie',
+          'puntuaciones', 'loMejor', 'objetivoProximo', 'mediaGlobal', 'createdAt', 'updatedAt'
+        ])
+        && data.equipoId == equipoId
+        && isValidId(data.equipoId)
+        && data.jugadorId is string && isValidId(data.jugadorId)
+        && data.ownerId is string && data.ownerId.size() > 0 && data.ownerId.size() <= 128
+        && data.fecha is string && data.fecha.size() >= 8 && data.fecha.size() <= 20
+        && data.perfil in ['portero', 'jugador']
+        && data.puntuaciones is map && data.puntuaciones.size() <= 30
+        && (!('mes' in data) || (data.mes is string && data.mes.size() <= 20))
+        && (!('mesNombre' in data) || (data.mesNombre is string && data.mesNombre.size() <= 40))
+        && (!('periodo' in data) || (data.periodo is string && data.periodo.size() <= 30))
+        && (!('entrenador' in data) || (data.entrenador is string && data.entrenador.size() <= 100))
+        && (!('academiaSubtitulo' in data) || (data.academiaSubtitulo is string && data.academiaSubtitulo.size() <= 120))
+        && (!('academiaPie' in data) || (data.academiaPie is string && data.academiaPie.size() <= 80))
+        && (!('loMejor' in data) || (data.loMejor is string && data.loMejor.size() <= 1500))
+        && (!('objetivoProximo' in data) || (data.objetivoProximo is string && data.objetivoProximo.size() <= 1500))
+        && (!('mediaGlobal' in data) || (data.mediaGlobal is number && data.mediaGlobal >= 0 && data.mediaGlobal <= 5))
+        && (!('createdAt' in data) || (data.createdAt is number))
+        && (!('updatedAt' in data) || (data.updatedAt is number));
+    }
+
     // EQUIPOS
     match /equipos/{equipoId} {
       allow read: if isSignedIn() && (isAdmin() || request.auth.uid in resource.data.miembros);
@@ -56,6 +83,27 @@ service cloud.firestore {
                          )
                     );
       allow delete: if isSignedIn() && isValidId(equipoId) && (isAdmin() || (request.auth.uid in resource.data.roles && resource.data.roles[request.auth.uid] == 'admin'));
+
+      // EVALUACIONES DE TECNIFICACIÓN
+      match /evaluaciones/{evaluacionId} {
+        allow get: if isSignedIn() && isValidId(equipoId) && isValidId(evaluacionId) && (isAdmin() || isTeamMember(equipoId));
+        allow list: if isSignedIn() && isValidId(equipoId) && (isAdmin() || isTeamMember(equipoId));
+        allow create: if isSignedIn()
+                      && isValidId(equipoId)
+                      && isValidId(evaluacionId)
+                      && isValidEvaluacion(request.resource.data, equipoId)
+                      && request.resource.data.ownerId == request.auth.uid
+                      && isTeamEditor(equipoId);
+        allow update: if isSignedIn()
+                      && isValidId(equipoId)
+                      && isValidId(evaluacionId)
+                      && isValidEvaluacion(request.resource.data, equipoId)
+                      && request.resource.data.ownerId == resource.data.ownerId
+                      && request.resource.data.jugadorId == resource.data.jugadorId
+                      && (!('createdAt' in resource.data) || request.resource.data.createdAt == resource.data.createdAt)
+                      && isTeamEditor(equipoId);
+        allow delete: if isSignedIn() && isValidId(equipoId) && isValidId(evaluacionId) && isTeamEditor(equipoId);
+      }
     }
 
     // JUGADORES

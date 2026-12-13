@@ -10,6 +10,7 @@ import { initPizarra } from './mod-pizarra.js';
 import { initEstadisticas } from './mod-estadisticas.js';
 import { initConfiguracion } from './mod-configuracion.js';
 import { initColaboradores } from './mod-colaboradores.js';
+import { initTecnificacion } from './mod-tecnificacion.js';
 import { exportarDatos, importarDatos } from './backup.js';
 
 let appInitialized = false;
@@ -117,6 +118,7 @@ document.addEventListener('DOMContentLoaded', () => {
             initEstadisticas();
             initConfiguracion();
             initColaboradores();
+            initTecnificacion();
             appInitialized = true;
         } else {
             // Automatically sign in anonymously if no user is found

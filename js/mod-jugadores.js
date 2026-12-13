@@ -1,6 +1,7 @@
 import { db, collection, addDoc, onSnapshot, deleteDoc, doc, updateDoc, query, where, auth } from './firebase-config.js';
 import { mostrarNotificacion, bindModal, confirmarAccion } from './ui.js';
 import { obtenerEstadisticasJugador, valoracionesMediasJugadores } from './mod-partidos.js';
+import { obtenerResumenEvaluacionJugador } from './components/tecnificacion-store.js';
 
 export let todosLosJugadores = [];
 export let equipoIdActivo = null;
@@ -10,6 +11,7 @@ let jugadorEvolucionChartInstance = null;
 let jugadorActivoModal = null;
 let statsCargadasJugadorId = null;
 let valoracionesListenerBound = false;
+let evaluacionesListenerBound = false;
 
 const contenedor = document.getElementById('lista-jugadores-container');
 let viewMode = localStorage.getItem('plantillaViewMode') || 'cards';
@@ -17,16 +19,34 @@ let viewMode = localStorage.getItem('plantillaViewMode') || 'cards';
 function cambiarTabFichaJugador(tab) {
     const btnPerfil = document.getElementById('btn-tab-jug-perfil');
     const btnStats = document.getElementById('btn-tab-jug-stats');
+    const btnEvaluacion = document.getElementById('btn-tab-jug-evaluacion');
     const contentPerfil = document.getElementById('tab-content-jug-perfil');
     const contentStats = document.getElementById('tab-content-jug-stats');
+    const contentEvaluacion = document.getElementById('tab-content-jug-evaluacion');
     const btnSave = document.getElementById('btn-save-modal-jugador');
 
     if (!btnPerfil || !btnStats || !contentPerfil || !contentStats) return;
 
-    if (tab === 'stats') {
-        btnStats.className = 'pb-2.5 border-b-2 border-emerald-600 text-emerald-700 font-bold flex items-center gap-2 transition-colors';
-        btnPerfil.className = 'pb-2.5 border-b-2 border-transparent text-slate-500 hover:text-slate-800 font-medium flex items-center gap-2 transition-colors';
+    const esTecnificacion = document.body.classList.contains('modalidad-tecnificacion');
+    if (tab === 'evaluacion' && !esTecnificacion) tab = 'perfil';
+
+    const clsActivo = 'pb-2.5 border-b-2 border-emerald-600 text-emerald-700 font-bold flex items-center gap-2 transition-colors';
+    const clsInactivo = 'pb-2.5 border-b-2 border-transparent text-slate-500 hover:text-slate-800 font-medium flex items-center gap-2 transition-colors';
+
+    if (tab === 'evaluacion' && btnEvaluacion && contentEvaluacion) {
+        btnEvaluacion.className = clsActivo;
+        btnPerfil.className = clsInactivo;
+        btnStats.className = clsInactivo;
         contentPerfil.classList.add('hidden');
+        contentStats.classList.add('hidden');
+        contentEvaluacion.classList.remove('hidden');
+        if (btnSave) btnSave.classList.add('hidden');
+    } else if (tab === 'stats') {
+        btnStats.className = clsActivo;
+        btnPerfil.className = clsInactivo;
+        if (btnEvaluacion) btnEvaluacion.className = clsInactivo;
+        contentPerfil.classList.add('hidden');
+        if (contentEvaluacion) contentEvaluacion.classList.add('hidden');
         contentStats.classList.remove('hidden');
         if (btnSave) btnSave.classList.add('hidden');
 
@@ -34,13 +54,19 @@ function cambiarTabFichaJugador(tab) {
             cargarYRenderizarStatsJugador(jugadorActivoModal);
         }
     } else {
-        btnPerfil.className = 'pb-2.5 border-b-2 border-emerald-600 text-emerald-700 font-bold flex items-center gap-2 transition-colors';
-        btnStats.className = 'pb-2.5 border-b-2 border-transparent text-slate-500 hover:text-slate-800 font-medium flex items-center gap-2 transition-colors';
+        btnPerfil.className = clsActivo;
+        btnStats.className = clsInactivo;
+        if (btnEvaluacion) btnEvaluacion.className = clsInactivo;
         contentStats.classList.add('hidden');
+        if (contentEvaluacion) contentEvaluacion.classList.add('hidden');
         contentPerfil.classList.remove('hidden');
         if (btnSave) btnSave.classList.remove('hidden');
         actualizarRadarChart();
     }
+
+    document.dispatchEvent(new CustomEvent('jugadorTabCambiado', {
+        detail: { jug: jugadorActivoModal, tab }
+    }));
 }
 
 async function cargarYRenderizarStatsJugador(jug) {
@@ -481,6 +507,12 @@ export function abrirFichaJugador(jug, tabInicial = 'perfil') {
     const tabsNav = document.getElementById('jugador-modal-tabs');
     if (tabsNav) tabsNav.classList.remove('hidden');
 
+    const esTecnificacion = document.body.classList.contains('modalidad-tecnificacion');
+    const btnTabStats = document.getElementById('btn-tab-jug-stats');
+    const btnTabEvaluacion = document.getElementById('btn-tab-jug-evaluacion');
+    if (btnTabStats) btnTabStats.classList.toggle('hidden', esTecnificacion);
+    if (btnTabEvaluacion) btnTabEvaluacion.classList.toggle('hidden', !esTecnificacion);
+
     const estadoActualJug = jug.estado || 'Disponible';
     const sancionesActualJug = Number(jug.sancionesCount ?? (estadoActualJug === 'Sancionado' ? 1 : 0)) || 0;
 
@@ -565,11 +597,20 @@ export function initJugadores() {
         valoracionesListenerBound = true;
     }
 
+    if (!evaluacionesListenerBound) {
+        document.addEventListener('evaluacionesActualizadas', () => {
+            if (equipoIdActivo) renderizar();
+        });
+        evaluacionesListenerBound = true;
+    }
+
     const btnTabPerfil = document.getElementById('btn-tab-jug-perfil');
     const btnTabStats = document.getElementById('btn-tab-jug-stats');
+    const btnTabEvaluacion = document.getElementById('btn-tab-jug-evaluacion');
     if (btnTabPerfil && btnTabStats) {
         btnTabPerfil.addEventListener('click', () => cambiarTabFichaJugador('perfil'));
         btnTabStats.addEventListener('click', () => cambiarTabFichaJugador('stats'));
+        btnTabEvaluacion?.addEventListener('click', () => cambiarTabFichaJugador('evaluacion'));
     }
 
     const btnViewCards = document.getElementById('btn-view-cards');
@@ -633,6 +674,7 @@ export function initJugadores() {
             jugadorEvolucionChartInstance.destroy();
             jugadorEvolucionChartInstance = null;
         }
+        document.dispatchEvent(new CustomEvent('jugadorTabCambiado', { detail: { jug: null, tab: 'perfil' } }));
     });
 
     const selectEstadoJug = document.getElementById('input-jugador-estado');
@@ -782,6 +824,8 @@ function renderizar() {
     const contador = document.getElementById('contador-disponibles');
     if(contador) contador.innerHTML = `${jugadoresEquipo.filter(j=>j.estado==='Disponible').length} <span class="text-lg text-slate-400">/ ${jugadoresEquipo.length}</span>`;
 
+    const esTecnificacion = document.body.classList.contains('modalidad-tecnificacion');
+
     jugadoresEquipo.forEach(jug => {
         let color = jug.estado === 'Tocado'
             ? 'bg-amber-500'
@@ -794,6 +838,7 @@ function renderizar() {
         const tienePartidos = Boolean(valData && valData.jugados > 0 && valData.media !== null);
         const valNum = tienePartidos ? valData.media : null;
         const valStr = tienePartidos ? (valNum > 0 ? `+${valNum.toFixed(1)}` : valNum.toFixed(1)) : '—';
+        const resumenEval = esTecnificacion ? obtenerResumenEvaluacionJugador(jug.id) : null;
         
         if (viewMode === 'table') {
             contenedor.className = 'w-full overflow-x-auto bg-white rounded-xl border border-slate-200 shadow-sm';
@@ -807,7 +852,7 @@ function renderizar() {
                                 <th class="px-4 py-3 font-semibold">Jugador</th>
                                 <th class="px-4 py-3 font-semibold">Posición</th>
                                 <th class="px-4 py-3 font-semibold text-center" title="Atributo general de ficha">Media</th>
-                                <th class="px-4 py-3 font-semibold text-center" title="Valoración media por partido jugado">Val. Media</th>
+                                <th class="px-4 py-3 font-semibold text-center" title="${esTecnificacion ? 'Última evaluación de tecnificación' : 'Valoración media por partido jugado'}">${esTecnificacion ? 'Evaluación' : 'Val. Media'}</th>
                                 <th class="px-4 py-3 font-semibold">Estado</th>
                                 <th class="px-4 py-3 font-semibold text-right">Acciones</th>
                             </tr>
@@ -819,7 +864,20 @@ function renderizar() {
             }
 
             let badgeValTable = `<span class="inline-flex items-center justify-center px-2.5 py-1 rounded-md bg-slate-50 text-slate-400 text-xs font-medium border border-slate-200" title="Sin partidos disputados">—</span>`;
-            if (tienePartidos) {
+            if (esTecnificacion) {
+                const tieneEval = Boolean(resumenEval && resumenEval.mediaGlobal !== null);
+                badgeValTable = tieneEval ? `
+                    <button type="button" class="btn-eval-jug inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md font-bold text-xs border bg-amber-50 text-amber-900 border-amber-200 hover:bg-amber-100 transition-colors" title="Ver evolución e informes (${resumenEval.total} evaluaciones)">
+                        <i class="fa-solid fa-clipboard-check text-[10px] text-amber-600"></i>
+                        <span>${resumenEval.mediaGlobal.toFixed(1)}/5</span>
+                        ${resumenEval.mesCorto ? `<span class="text-[10px] font-semibold opacity-75">· ${resumenEval.mesCorto}</span>` : ''}
+                    </button>
+                ` : `
+                    <button type="button" class="btn-eval-jug inline-flex items-center gap-1 px-2.5 py-1 rounded-md font-medium text-xs border bg-slate-50 text-slate-500 border-slate-200 hover:bg-slate-100 transition-colors" title="Añadir primera evaluación">
+                        <i class="fa-solid fa-clipboard-check text-[10px]"></i> Evaluar
+                    </button>
+                `;
+            } else if (tienePartidos) {
                 const tableValColor = valNum > 0
                     ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
                     : (valNum < 0 ? 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100' : 'bg-slate-100 text-slate-700 border-slate-200 hover:bg-slate-200');
@@ -865,7 +923,10 @@ function renderizar() {
                 </td>
                 <td class="px-4 py-3 text-right">
                     <div class="flex justify-end gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
-                        <button class="btn-stats-jug w-8 h-8 bg-white hover:bg-indigo-50 text-indigo-600 rounded-lg border border-slate-200 shadow-sm transition-colors flex items-center justify-center" data-id="${jug.id}" title="Rendimiento en Partidos"><i class="fa-solid fa-chart-line text-xs"></i></button>
+                        ${esTecnificacion
+                            ? `<button class="btn-eval-jug w-8 h-8 bg-white hover:bg-amber-50 text-amber-600 rounded-lg border border-slate-200 shadow-sm transition-colors flex items-center justify-center" data-id="${jug.id}" title="Evaluación e Informe Mensual"><i class="fa-solid fa-clipboard-check text-xs"></i></button>`
+                            : `<button class="btn-stats-jug w-8 h-8 bg-white hover:bg-indigo-50 text-indigo-600 rounded-lg border border-slate-200 shadow-sm transition-colors flex items-center justify-center" data-id="${jug.id}" title="Rendimiento en Partidos"><i class="fa-solid fa-chart-line text-xs"></i></button>`
+                        }
                         <button class="btn-radar-jug w-8 h-8 bg-white hover:bg-emerald-50 text-emerald-600 rounded-lg border border-slate-200 shadow-sm transition-colors flex items-center justify-center" data-id="${jug.id}" title="Ficha y Capacidades"><i class="fa-solid fa-chart-pie text-xs"></i></button>
                         <button class="require-editor btn-edit-jug w-8 h-8 bg-white hover:bg-slate-100 text-blue-600 rounded-lg border border-slate-200 shadow-sm transition-colors flex items-center justify-center" data-id="${jug.id}" title="Editar"><i class="fa-solid fa-pen text-xs"></i></button>
                         <button class="require-editor btn-del-jug w-8 h-8 bg-white hover:bg-red-50 text-red-600 rounded-lg border border-slate-200 shadow-sm transition-colors flex items-center justify-center" data-id="${jug.id}" title="Eliminar"><i class="fa-solid fa-trash text-xs"></i></button>
@@ -914,10 +975,17 @@ function renderizar() {
                     <h4 class="font-bold text-amber-950 text-sm uppercase tracking-wider truncate px-1 border-b border-amber-900/20 pb-1">${jug.nombre}</h4>
                     <div class="flex items-center justify-center gap-2 my-1">
                         <span class="text-[10px] text-amber-900 font-bold opacity-75">#${jug.dorsal}</span>
+                        ${esTecnificacion ? `
+                        <button type="button" class="btn-eval-jug inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-bold shadow-xs transition-transform hover:scale-105 ${resumenEval?.mediaGlobal ? 'bg-[#132238] text-amber-300 border border-slate-700' : 'bg-amber-900/15 text-amber-950 border border-amber-900/25'}" title="${resumenEval?.mediaGlobal ? `Evaluación ${resumenEval.mediaGlobal.toFixed(1)}/5 (${resumenEval.total} registros)` : 'Añadir evaluación de tecnificación'}">
+                            <i class="fa-solid fa-clipboard-check text-[8px]"></i>
+                            <span>${resumenEval?.mediaGlobal ? `${resumenEval.mediaGlobal.toFixed(1)}/5${resumenEval.mesCorto ? ` · ${resumenEval.mesCorto}` : ''}` : 'Evaluar'}</span>
+                        </button>
+                        ` : `
                         <button type="button" class="btn-stats-jug inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-bold shadow-xs transition-transform hover:scale-105 ${cardValClasses}" title="${tienePartidos ? `Valoración media: ${valStr} pts/partido (${valData.jugados} PJ)` : 'Sin partidos disputados'}">
                             <i class="fa-solid fa-chart-line text-[8px]"></i>
                             <span>${valStr}</span>
                         </button>
+                        `}
                     </div>
                 </div>
 
@@ -944,6 +1012,14 @@ function renderizar() {
 }
 
 function bindCardEvents(element, jug, stats) {
+    // Abrir directamente pestaña de evaluación en equipos de Tecnificación
+    element.querySelectorAll('.btn-eval-jug').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            abrirFichaJugador(jug, 'evaluacion');
+        });
+    });
+
     // Abrir directamente pestaña de rendimiento al pulsar en la valoración media o botón de gráficas
     element.querySelectorAll('.btn-stats-jug').forEach(btn => {
         btn.addEventListener('click', (e) => {
@@ -971,7 +1047,7 @@ function bindCardEvents(element, jug, stats) {
 
     // Abrir ficha al hacer clic en la tarjeta o fila completa
     element.addEventListener('click', (e) => {
-        if (e.target.closest('.btn-del-jug') || e.target.closest('.btn-edit-jug') || e.target.closest('.btn-radar-jug') || e.target.closest('.btn-stats-jug')) return;
+        if (e.target.closest('.btn-del-jug') || e.target.closest('.btn-edit-jug') || e.target.closest('.btn-radar-jug') || e.target.closest('.btn-stats-jug') || e.target.closest('.btn-eval-jug')) return;
         abrirFichaJugador(jug);
     });
 

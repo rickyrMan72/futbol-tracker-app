@@ -32,6 +32,12 @@ export function esEquipoSoloLectura(equipoId = equipoIdActivo) {
     return !Array.isArray(eq.miembros) || !eq.miembros.includes(auth.currentUser.uid);
 }
 
+export function esEquipoTecnificacion(equipoId = equipoIdActivo) {
+    if (!equipoId) return false;
+    const eq = todosLosEquipos.find(e => e.id === equipoId);
+    return eq?.modalidad === 'Tecnificación';
+}
+
 export function obtenerInfoCreadorEquipo(eq) {
     if (!eq) return { nombre: '', email: '', uid: '', texto: 'Desconocido' };
     const rolesObj = eq.roles || {};
@@ -475,5 +481,6 @@ export function actualizarPermisosUI() {
     if (esSuperadmin()) {
         document.body.classList.add('role-superadmin');
     }
+    document.body.classList.toggle('modalidad-tecnificacion', esEquipoTecnificacion());
     actualizarBannerSoloLectura();
 }

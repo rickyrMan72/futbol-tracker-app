@@ -19,7 +19,19 @@ export async function exportarDatos() {
                 data.id = d.id; // Store original ID
                 backupData[coll].push(data);
                 
-                if (coll === 'partidos') {
+                if (coll === 'equipos') {
+                    const evalQ = query(
+                        collection(db, 'equipos', d.id, 'evaluaciones'),
+                        where('ownerId', '==', auth.currentUser.uid)
+                    );
+                    const evalSnap = await getDocs(evalQ);
+                    data.evaluaciones = [];
+                    evalSnap.forEach(ev => {
+                        const evData = ev.data();
+                        evData.id = ev.id;
+                        data.evaluaciones.push(evData);
+                    });
+                } else if (coll === 'partidos') {
                     // Fetch subcollections for partidos
                     const efemQ = query(
                         collection(db, 'partidos', d.id, 'efemerides'),
@@ -73,11 +85,21 @@ export async function importarDatos(file) {
                 
                 const efemerides = item.efemerides;
                 delete item.efemerides;
+                const evaluaciones = item.evaluaciones;
+                delete item.evaluaciones;
                 
                 await setDoc(doc(db, coll, docId), item);
                 count++;
                 
-                if (coll === 'partidos' && efemerides) {
+                if (coll === 'equipos' && evaluaciones) {
+                    for (const ev of evaluaciones) {
+                        const evId = ev.id;
+                        delete ev.id;
+                        ev.ownerId = auth.currentUser.uid;
+                        ev.equipoId = docId;
+                        await setDoc(doc(db, 'equipos', docId, 'evaluaciones', evId), ev);
+                    }
+                } else if (coll === 'partidos' && efemerides) {
                     for (const efem of efemerides) {
                         const efemId = efem.id;
                         delete efem.id;

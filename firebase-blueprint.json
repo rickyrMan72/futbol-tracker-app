@@ -25,7 +25,8 @@
           "description": "Base64 de la imagen del escudo o URL"
         },
         "modalidad": {
-          "type": "string"
+          "type": "string",
+          "description": "Modalidad del equipo (Fútbol 11, Fútbol 7 o Tecnificación)"
         },
         "temporada": {
           "type": "string"
@@ -326,12 +327,80 @@
         }
       },
       "required": ["ownerId", "equipoId", "nombre"]
+    },
+    "EvaluacionTecnificacion": {
+      "title": "EvaluacionTecnificacion",
+      "description": "Evaluación periódica de cualidades técnicas, tácticas, físicas y psicológicas de un jugador en Tecnificación",
+      "type": "object",
+      "properties": {
+        "equipoId": {
+          "type": "string"
+        },
+        "jugadorId": {
+          "type": "string"
+        },
+        "ownerId": {
+          "type": "string"
+        },
+        "fecha": {
+          "type": "string",
+          "description": "Fecha de evaluación YYYY-MM-DD"
+        },
+        "mes": {
+          "type": "string",
+          "description": "Mes de referencia YYYY-MM"
+        },
+        "mesNombre": {
+          "type": "string"
+        },
+        "periodo": {
+          "type": "string",
+          "description": "Frecuencia (Semanal, Quincenal, Mensual, Extra)"
+        },
+        "perfil": {
+          "type": "string",
+          "description": "Perfil evaluado: portero o jugador"
+        },
+        "entrenador": {
+          "type": "string"
+        },
+        "academiaSubtitulo": {
+          "type": "string"
+        },
+        "academiaPie": {
+          "type": "string"
+        },
+        "puntuaciones": {
+          "type": "object",
+          "description": "Mapa de clave de criterio a puntuación 1-5"
+        },
+        "loMejor": {
+          "type": "string"
+        },
+        "objetivoProximo": {
+          "type": "string"
+        },
+        "mediaGlobal": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "number"
+        },
+        "updatedAt": {
+          "type": "number"
+        }
+      },
+      "required": ["equipoId", "jugadorId", "ownerId", "fecha", "perfil", "puntuaciones"]
     }
   },
   "firestore": {
     "/equipos/{equipoId}": {
       "schema": "Equipo",
       "description": "Colección de equipos de los usuarios"
+    },
+    "/equipos/{equipoId}/evaluaciones/{evaluacionId}": {
+      "schema": "EvaluacionTecnificacion",
+      "description": "Subcolección de evaluaciones periódicas de tecnificación por equipo"
     },
     "/jugadores/{jugadorId}": {
       "schema": "Jugador",
