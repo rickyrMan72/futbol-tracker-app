@@ -1,3 +1,4 @@
+import { auth } from './firebase-config.js';
 import { ejerciciosApi } from './api/ejercicios.api.js';
 import { mostrarNotificacion, bindModal, confirmarAccion } from './ui.js';
 import { initCanvas, getCanvas, drawField, resizeCanvas, saveState, clearUndoStack, updateStepUI } from './components/pizarra.js';
@@ -21,6 +22,53 @@ function escapeHtml(text) {
 
 function obtenerNombreEquipoActivo() {
     return todosLosEquipos.find(eq => eq.id === equipoIdActivo)?.nombre || '';
+}
+
+function obtenerEquiposDestinoDisponibles() {
+    const uid = auth.currentUser?.uid;
+    if (!uid) return [];
+    return todosLosEquipos.filter(eq => {
+        if (!Array.isArray(eq.miembros) || !eq.miembros.includes(uid)) return false;
+        const rol = eq.roles?.[uid];
+        return rol === 'admin' || rol === 'editor';
+    });
+}
+
+function configurarSelectorEquipoDestino(duplicar = false) {
+    const wrap = document.getElementById('wrap-ejercicio-equipo-destino');
+    const select = document.getElementById('input-ejercicio-equipo-destino');
+    if (!wrap || !select) return;
+
+    if (!duplicar) {
+        wrap.classList.add('hidden');
+        select.innerHTML = '';
+        return;
+    }
+
+    const equiposDisponibles = obtenerEquiposDestinoDisponibles();
+    const otrosEquipos = equiposDisponibles.filter(eq => eq.id !== equipoIdActivo);
+
+    if (otrosEquipos.length === 0) {
+        wrap.classList.add('hidden');
+        select.innerHTML = '';
+        return;
+    }
+
+    const equipoActual = equiposDisponibles.find(eq => eq.id === equipoIdActivo);
+    const ordenados = equipoActual
+        ? [equipoActual, ...otrosEquipos]
+        : otrosEquipos;
+
+    select.innerHTML = ordenados.map(eq => {
+        const sufijoModalidad = eq.modalidad ? ` · ${eq.modalidad}` : '';
+        const prefijoActual = eq.id === equipoIdActivo ? 'Equipo actual: ' : '';
+        return `<option value="${escapeHtml(eq.id)}">${escapeHtml(`${prefijoActual}${eq.nombre || 'Equipo'}${sufijoModalidad}`)}</option>`;
+    }).join('');
+
+    if (equipoActual) {
+        select.value = equipoActual.id;
+    }
+    wrap.classList.remove('hidden');
 }
 
 function obtenerSnapshotEjercicioModal() {
@@ -113,15 +161,24 @@ export function initEjercicios() {
     document.getElementById('input-reps').addEventListener('input', updateDuracion);
     document.getElementById('input-descanso').addEventListener('input', updateDuracion);
 
+    const resetEstadoModalEjercicio = () => {
+        const form = document.getElementById('form-ejercicio');
+        if (form) {
+            form.reset();
+            delete form.dataset.editId;
+            delete form.dataset.mode;
+        }
+        configurarSelectorEquipoDestino(false);
+    };
+
     const closeModEj = bindModal('modal-ejercicio', 'btn-open-modal', 'btn-close-modal', 'btn-cancel-modal', () => {
-        document.getElementById('form-ejercicio').reset();
-        delete document.getElementById('form-ejercicio').dataset.editId;
+        resetEstadoModalEjercicio();
         document.querySelector('#modal-ejercicio h3').innerText = "Nuevo Ejercicio";
         
         setTimeout(() => {
             initCanvas();
         }, 50);
-    });
+    }, resetEstadoModalEjercicio);
     
     document.getElementById('btn-save-modal').addEventListener('click', async (e) => {
         e.preventDefault();
@@ -135,8 +192,24 @@ export function initEjercicios() {
             });
         }
 
+        const form = document.getElementById('form-ejercicio');
+        const editId = form.dataset.editId;
+        const esDuplicado = !editId && form.dataset.mode === 'duplicate';
+
+        let equipoDestinoId = equipoIdActivo;
+        if (esDuplicado) {
+            const wrapDestino = document.getElementById('wrap-ejercicio-equipo-destino');
+            const selectDestino = document.getElementById('input-ejercicio-equipo-destino');
+            if (wrapDestino && !wrapDestino.classList.contains('hidden') && selectDestino?.value) {
+                const equiposValidos = obtenerEquiposDestinoDisponibles();
+                if (equiposValidos.some(eq => eq.id === selectDestino.value)) {
+                    equipoDestinoId = selectDestino.value;
+                }
+            }
+        }
+
         const data = {
-            equipoId: equipoIdActivo,
+            equipoId: equipoDestinoId,
             nombre: document.getElementById('input-nombre').value,
             categoria: document.getElementById('input-categoria').value,
             modalidad: document.getElementById('input-modalidad').value,
@@ -152,10 +225,10 @@ export function initEjercicios() {
             pizarraState: canvas ? JSON.stringify(canvas.toJSON(['id', 'isPlayer', 'isBall', 'isCone', 'isPortero', 'isPica', 'isMiniPorteria', 'isPorteria', 'isZonaRect', 'rectTrama', 'strokeUniform', 'playerDorsal', 'playerNombre', 'playerColor', 'keyframes', 'isFieldLine', 'hasControls', 'hasBorders', 'lockScalingX', 'lockScalingY', 'lockRotation'])) : null,
             pizarraImage: canvas ? canvas.toDataURL({ format: 'png', quality: 0.8, multiplier: 0.5 }) : null
         };
+        if (!editId && auth.currentUser?.uid) {
+            data.ownerId = auth.currentUser.uid;
+        }
         if (!data.nombre) return alert("Rellena el nombre");
-        
-        const form = document.getElementById('form-ejercicio');
-        const editId = form.dataset.editId;
         
         try { 
             document.getElementById('btn-save-modal').disabled = true;
@@ -163,13 +236,17 @@ export function initEjercicios() {
             
             if (editId) {
                 await ejerciciosApi.actualizar(editId, data);
+                mostrarNotificacion("Guardado con éxito");
             } else {
-                await ejerciciosApi.crear(data); 
+                await ejerciciosApi.crear(data);
+                if (esDuplicado && equipoDestinoId && equipoDestinoId !== equipoIdActivo) {
+                    const eqDest = todosLosEquipos.find(eq => eq.id === equipoDestinoId);
+                    mostrarNotificacion(`Ejercicio copiado a «${eqDest?.nombre || 'otro equipo'}»`);
+                } else {
+                    mostrarNotificacion(esDuplicado ? "Ejercicio duplicado con éxito" : "Guardado con éxito");
+                }
             }
             
-            mostrarNotificacion("Guardado con éxito"); 
-            document.getElementById('form-ejercicio').reset(); 
-            delete form.dataset.editId;
             if(canvas) canvas.clear();
             closeModEj(); 
         } catch(err) { 
@@ -233,10 +310,14 @@ export function initEjercicios() {
 
             if (duplicar) {
                 delete form.dataset.editId;
+                form.dataset.mode = 'duplicate';
                 document.querySelector('#modal-ejercicio h3').innerText = "Duplicar Ejercicio";
+                configurarSelectorEquipoDestino(true);
             } else {
                 form.dataset.editId = ej.id;
+                delete form.dataset.mode;
                 document.querySelector('#modal-ejercicio h3').innerText = "Editar Ejercicio";
+                configurarSelectorEquipoDestino(false);
             }
 
             document.getElementById('modal-ejercicio').classList.remove('hidden');

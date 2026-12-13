@@ -1141,6 +1141,14 @@
                         <div class="w-full md:w-1/3 space-y-4">
                             <!-- Línea 1: Título -->
                             <input type="text" id="input-nombre" required class="w-full px-3 py-2 border rounded-lg focus:ring-emerald-500" placeholder="Nombre (ej. Rondo 4v2)">
+
+                            <!-- Destino al duplicar (visible solo si el usuario tiene otros equipos asignados) -->
+                            <div id="wrap-ejercicio-equipo-destino" class="hidden bg-blue-50/80 border border-blue-200 rounded-lg p-2.5">
+                                <label for="input-ejercicio-equipo-destino" class="block text-[10px] font-bold uppercase tracking-wide text-blue-800 mb-1">
+                                    <i class="fa-solid fa-shield-halved mr-1"></i> Copiar al equipo
+                                </label>
+                                <select id="input-ejercicio-equipo-destino" class="w-full px-2.5 py-1.5 border border-blue-200 rounded-lg text-sm bg-white text-slate-800 font-medium focus:ring-blue-500 focus:border-blue-500"></select>
+                            </div>
                             
                             <!-- Línea 2: Tipo, Modalidad y Campo -->
                             <div class="grid grid-cols-3 gap-2">
