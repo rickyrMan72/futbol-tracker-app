@@ -66,8 +66,11 @@ function handleTecnificacionFirestoreError(error, operationType, path) {
 
 function getPrefsEquipo(equipoId = equipoIdActivo) {
     const eq = todosLosEquipos.find(e => e.id === equipoId);
-    const defaultSub = `${eq?.nombre || 'Academia'}. Tecnificación de fútbol`;
-    const defaultPie = (eq?.nombre || 'TECNIFICACIÓN').toUpperCase();
+    const esTec = eq?.modalidad === 'Tecnificación';
+    const defaultSub = esTec
+        ? `${eq?.nombre || 'Academia'}. Tecnificación de fútbol`
+        : `${eq?.nombre || 'Equipo'} · ${eq?.modalidad || 'Fútbol'}`;
+    const defaultPie = (eq?.nombre || 'FÚTBOL').toUpperCase();
     const defaultEntrenador = auth.currentUser?.displayName || eq?.creadoPorNombre || '';
     const fallback = {
         entrenador: defaultEntrenador,
@@ -167,8 +170,8 @@ async function guardarEvaluacionEnFirestore(draft, jug) {
         mostrarNotificacion('Debes iniciar sesión para guardar evaluaciones', true);
         return null;
     }
-    if (!equipoIdActivo || !esEquipoTecnificacion(equipoIdActivo)) {
-        mostrarNotificacion('El equipo activo no es de modalidad Tecnificación', true);
+    if (!equipoIdActivo) {
+        mostrarNotificacion('Selecciona un equipo primero', true);
         return null;
     }
     if (isReadOnly()) {
@@ -215,7 +218,7 @@ async function guardarEvaluacionEnFirestore(draft, jug) {
 }
 
 function syncSubscription() {
-    const activo = Boolean(auth.currentUser && equipoIdActivo && esEquipoTecnificacion(equipoIdActivo));
+    const activo = Boolean(auth.currentUser && equipoIdActivo);
     const targetEquipoId = activo ? equipoIdActivo : null;
 
     if (subscribedEquipoId === targetEquipoId) {
@@ -353,7 +356,7 @@ function renderBannerPlantilla() {
     const banner = document.getElementById('tecnificacion-plantilla-banner');
     if (!banner) return;
 
-    if (!equipoIdActivo || !esEquipoTecnificacion(equipoIdActivo)) {
+    if (!equipoIdActivo) {
         banner.classList.add('hidden');
         banner.innerHTML = '';
         return;
@@ -362,6 +365,7 @@ function renderBannerPlantilla() {
     banner.classList.remove('hidden');
 
     const eq = getEquipoActivoObj();
+    const esTec = esEquipoTecnificacion(equipoIdActivo);
     const jugadoresEquipo = todosLosJugadores.filter(j => j.equipoId === equipoIdActivo);
     const hoy = new Date();
     const mesActual = `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, '0')}`;
@@ -381,38 +385,72 @@ function renderBannerPlantilla() {
 
     const readOnly = isReadOnly();
 
-    banner.innerHTML = `
-        <div class="bg-gradient-to-r from-slate-900 via-slate-800 to-indigo-950 text-white rounded-2xl p-4 sm:p-5 shadow-md border border-slate-700/60 mb-6">
-            <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-                <div class="space-y-1">
-                    <div class="flex flex-wrap items-center gap-2">
-                        <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-400/20 text-amber-300 border border-amber-400/30 text-[11px] font-bold uppercase tracking-wider">
-                            <i class="fa-solid fa-graduation-cap"></i> Tecnificación
-                        </span>
-                        <span class="text-xs text-slate-300 font-medium">${escapeHtml(eq?.nombre || '')}</span>
+    if (esTec) {
+        banner.innerHTML = `
+            <div class="bg-gradient-to-r from-slate-900 via-slate-800 to-indigo-950 text-white rounded-2xl p-4 sm:p-5 shadow-md border border-slate-700/60 mb-6">
+                <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                    <div class="space-y-1">
+                        <div class="flex flex-wrap items-center gap-2">
+                            <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-400/20 text-amber-300 border border-amber-400/30 text-[11px] font-bold uppercase tracking-wider">
+                                <i class="fa-solid fa-graduation-cap"></i> Tecnificación
+                            </span>
+                            <span class="text-xs text-slate-300 font-medium">${escapeHtml(eq?.nombre || '')}</span>
+                        </div>
+                        <h3 class="text-base sm:text-lg font-bold tracking-tight">Seguimiento Técnico e Informes Mensuales</h3>
+                        <p class="text-xs text-slate-300">
+                            <strong class="text-white">${evaluadosMes}/${jugadoresEquipo.length}</strong> evaluados en ${escapeHtml(mesNombre)} ·
+                            <strong class="text-amber-300">${totalEvaluaciones}</strong> ${totalEvaluaciones === 1 ? 'evaluación histórica' : 'evaluaciones históricas'}
+                        </p>
                     </div>
-                    <h3 class="text-base sm:text-lg font-bold tracking-tight">Seguimiento Técnico e Informes Mensuales</h3>
-                    <p class="text-xs text-slate-300">
-                        <strong class="text-white">${evaluadosMes}/${jugadoresEquipo.length}</strong> evaluados en ${escapeHtml(mesNombre)} ·
-                        <strong class="text-amber-300">${totalEvaluaciones}</strong> ${totalEvaluaciones === 1 ? 'evaluación histórica' : 'evaluaciones históricas'}
-                    </p>
-                </div>
 
-                <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
-                    <select id="tec-banner-select-jugador" class="px-3 py-2 rounded-lg bg-white/10 border border-white/20 text-white text-xs sm:text-sm font-medium focus:outline-none focus:ring-2 focus:ring-amber-400 [&>option]:text-slate-900 min-w-[200px]" ${jugadoresEquipo.length === 0 ? 'disabled' : ''}>
-                        ${optionsJug}
-                    </select>
-                    ${readOnly ? '' : `
-                    <button type="button" id="tec-banner-btn-evaluar" class="px-3.5 py-2 bg-emerald-500 hover:bg-emerald-600 disabled:opacity-50 text-white rounded-lg text-xs sm:text-sm font-semibold transition-colors flex items-center justify-center gap-1.5 shrink-0" ${jugadoresEquipo.length === 0 ? 'disabled' : ''}>
-                        <i class="fa-solid fa-clipboard-check"></i> Evaluar / Histórico
-                    </button>`}
-                    <button type="button" id="tec-banner-btn-informe" class="px-3.5 py-2 bg-amber-400 hover:bg-amber-300 disabled:opacity-50 text-slate-950 rounded-lg text-xs sm:text-sm font-bold transition-colors flex items-center justify-center gap-1.5 shrink-0" ${jugadoresEquipo.length === 0 ? 'disabled' : ''}>
-                        <i class="fa-solid fa-file-pdf"></i> Informe Mensual
-                    </button>
+                    <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+                        <select id="tec-banner-select-jugador" class="px-3 py-2 rounded-lg bg-white/10 border border-white/20 text-white text-xs sm:text-sm font-medium focus:outline-none focus:ring-2 focus:ring-amber-400 [&>option]:text-slate-900 min-w-[200px]" ${jugadoresEquipo.length === 0 ? 'disabled' : ''}>
+                            ${optionsJug}
+                        </select>
+                        ${readOnly ? '' : `
+                        <button type="button" id="tec-banner-btn-evaluar" class="px-3.5 py-2 bg-emerald-500 hover:bg-emerald-600 disabled:opacity-50 text-white rounded-lg text-xs sm:text-sm font-semibold transition-colors flex items-center justify-center gap-1.5 shrink-0" ${jugadoresEquipo.length === 0 ? 'disabled' : ''}>
+                            <i class="fa-solid fa-clipboard-check"></i> Evaluar / Histórico
+                        </button>`}
+                        <button type="button" id="tec-banner-btn-informe" class="px-3.5 py-2 bg-amber-400 hover:bg-amber-300 disabled:opacity-50 text-slate-950 rounded-lg text-xs sm:text-sm font-bold transition-colors flex items-center justify-center gap-1.5 shrink-0" ${jugadoresEquipo.length === 0 ? 'disabled' : ''}>
+                            <i class="fa-solid fa-file-pdf"></i> Informe Mensual
+                        </button>
+                    </div>
                 </div>
             </div>
-        </div>
-    `;
+        `;
+    } else {
+        banner.innerHTML = `
+            <div class="bg-white rounded-xl p-3.5 sm:px-4 sm:py-3 shadow-xs border border-slate-200 mb-6">
+                <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                    <div class="flex items-center gap-3 min-w-0">
+                        <span class="w-9 h-9 rounded-lg bg-amber-50 text-amber-600 border border-amber-200 flex items-center justify-center shrink-0">
+                            <i class="fa-solid fa-clipboard-check"></i>
+                        </span>
+                        <div class="min-w-0">
+                            <div class="flex flex-wrap items-center gap-2">
+                                <h3 class="text-sm font-bold text-slate-800">Evaluación y Progresión de Plantilla</h3>
+                                <span class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">${evaluadosMes}/${jugadoresEquipo.length} en ${escapeHtml(mesNombre)}</span>
+                            </div>
+                            <p class="text-xs text-slate-500 truncate">${totalEvaluaciones} ${totalEvaluaciones === 1 ? 'evaluación registrada' : 'evaluaciones registradas'} · Seguimiento periódico e informes mensuales</p>
+                        </div>
+                    </div>
+
+                    <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                        <select id="tec-banner-select-jugador" class="px-3 py-1.5 rounded-lg bg-slate-50 border border-slate-300 text-slate-800 text-xs sm:text-sm font-medium focus:outline-none focus:ring-2 focus:ring-emerald-500 min-w-[190px]" ${jugadoresEquipo.length === 0 ? 'disabled' : ''}>
+                            ${optionsJug}
+                        </select>
+                        ${readOnly ? '' : `
+                        <button type="button" id="tec-banner-btn-evaluar" class="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 shrink-0" ${jugadoresEquipo.length === 0 ? 'disabled' : ''}>
+                            <i class="fa-solid fa-clipboard-check"></i> Evaluar
+                        </button>`}
+                        <button type="button" id="tec-banner-btn-informe" class="px-3 py-1.5 bg-amber-400 hover:bg-amber-300 disabled:opacity-50 text-slate-950 rounded-lg text-xs font-bold transition-colors flex items-center justify-center gap-1.5 shrink-0" ${jugadoresEquipo.length === 0 ? 'disabled' : ''}>
+                            <i class="fa-solid fa-file-pdf"></i> Informe Mensual
+                        </button>
+                    </div>
+                </div>
+            </div>
+        `;
+    }
 
     const sel = document.getElementById('tec-banner-select-jugador');
     document.getElementById('tec-banner-btn-evaluar')?.addEventListener('click', () => {

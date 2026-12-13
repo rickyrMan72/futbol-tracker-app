@@ -27,9 +27,6 @@ function cambiarTabFichaJugador(tab) {
 
     if (!btnPerfil || !btnStats || !contentPerfil || !contentStats) return;
 
-    const esTecnificacion = document.body.classList.contains('modalidad-tecnificacion');
-    if (tab === 'evaluacion' && !esTecnificacion) tab = 'perfil';
-
     const clsActivo = 'pb-2.5 border-b-2 border-emerald-600 text-emerald-700 font-bold flex items-center gap-2 transition-colors';
     const clsInactivo = 'pb-2.5 border-b-2 border-transparent text-slate-500 hover:text-slate-800 font-medium flex items-center gap-2 transition-colors';
 
@@ -511,7 +508,7 @@ export function abrirFichaJugador(jug, tabInicial = 'perfil') {
     const btnTabStats = document.getElementById('btn-tab-jug-stats');
     const btnTabEvaluacion = document.getElementById('btn-tab-jug-evaluacion');
     if (btnTabStats) btnTabStats.classList.toggle('hidden', esTecnificacion);
-    if (btnTabEvaluacion) btnTabEvaluacion.classList.toggle('hidden', !esTecnificacion);
+    if (btnTabEvaluacion) btnTabEvaluacion.classList.remove('hidden');
 
     const estadoActualJug = jug.estado || 'Disponible';
     const sancionesActualJug = Number(jug.sancionesCount ?? (estadoActualJug === 'Sancionado' ? 1 : 0)) || 0;
@@ -838,7 +835,7 @@ function renderizar() {
         const tienePartidos = Boolean(valData && valData.jugados > 0 && valData.media !== null);
         const valNum = tienePartidos ? valData.media : null;
         const valStr = tienePartidos ? (valNum > 0 ? `+${valNum.toFixed(1)}` : valNum.toFixed(1)) : '—';
-        const resumenEval = esTecnificacion ? obtenerResumenEvaluacionJugador(jug.id) : null;
+        const resumenEval = obtenerResumenEvaluacionJugador(jug.id);
         
         if (viewMode === 'table') {
             contenedor.className = 'w-full overflow-x-auto bg-white rounded-xl border border-slate-200 shadow-sm';
@@ -923,10 +920,8 @@ function renderizar() {
                 </td>
                 <td class="px-4 py-3 text-right">
                     <div class="flex justify-end gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
-                        ${esTecnificacion
-                            ? `<button class="btn-eval-jug w-8 h-8 bg-white hover:bg-amber-50 text-amber-600 rounded-lg border border-slate-200 shadow-sm transition-colors flex items-center justify-center" data-id="${jug.id}" title="Evaluación e Informe Mensual"><i class="fa-solid fa-clipboard-check text-xs"></i></button>`
-                            : `<button class="btn-stats-jug w-8 h-8 bg-white hover:bg-indigo-50 text-indigo-600 rounded-lg border border-slate-200 shadow-sm transition-colors flex items-center justify-center" data-id="${jug.id}" title="Rendimiento en Partidos"><i class="fa-solid fa-chart-line text-xs"></i></button>`
-                        }
+                        <button class="btn-eval-jug w-8 h-8 bg-white hover:bg-amber-50 text-amber-600 rounded-lg border border-slate-200 shadow-sm transition-colors flex items-center justify-center" data-id="${jug.id}" title="${resumenEval?.mediaGlobal ? `Evaluación (${resumenEval.mediaGlobal.toFixed(1)}/5 · ${resumenEval.total})` : 'Evaluación e Informe Mensual'}"><i class="fa-solid fa-clipboard-check text-xs"></i></button>
+                        ${esTecnificacion ? '' : `<button class="btn-stats-jug w-8 h-8 bg-white hover:bg-indigo-50 text-indigo-600 rounded-lg border border-slate-200 shadow-sm transition-colors flex items-center justify-center" data-id="${jug.id}" title="Rendimiento en Partidos"><i class="fa-solid fa-chart-line text-xs"></i></button>`}
                         <button class="btn-radar-jug w-8 h-8 bg-white hover:bg-emerald-50 text-emerald-600 rounded-lg border border-slate-200 shadow-sm transition-colors flex items-center justify-center" data-id="${jug.id}" title="Ficha y Capacidades"><i class="fa-solid fa-chart-pie text-xs"></i></button>
                         <button class="require-editor btn-edit-jug w-8 h-8 bg-white hover:bg-slate-100 text-blue-600 rounded-lg border border-slate-200 shadow-sm transition-colors flex items-center justify-center" data-id="${jug.id}" title="Editar"><i class="fa-solid fa-pen text-xs"></i></button>
                         <button class="require-editor btn-del-jug w-8 h-8 bg-white hover:bg-red-50 text-red-600 rounded-lg border border-slate-200 shadow-sm transition-colors flex items-center justify-center" data-id="${jug.id}" title="Eliminar"><i class="fa-solid fa-trash text-xs"></i></button>
@@ -951,6 +946,7 @@ function renderizar() {
             card.innerHTML = `
                 <div class="absolute inset-0 bg-[url('https://www.transparenttextures.com/patterns/cubes.png')] opacity-10 pointer-events-none"></div>
                 <div class="absolute top-2 right-2 flex gap-1 z-[20]">
+                    ${esTecnificacion ? '' : `<button class="btn-eval-jug w-7 h-7 bg-white/90 hover:bg-white text-amber-600 rounded-full shadow transition-colors flex items-center justify-center" data-id="${jug.id}" title="${resumenEval?.mediaGlobal ? `Evaluación ${resumenEval.mediaGlobal.toFixed(1)}/5` : 'Evaluación y Progresión'}"><i class="fa-solid fa-clipboard-check text-xs"></i></button>`}
                     <button class="btn-radar-jug w-7 h-7 bg-white/90 hover:bg-white text-emerald-600 rounded-full shadow transition-colors flex items-center justify-center" data-id="${jug.id}" title="Ficha y Capacidades"><i class="fa-solid fa-chart-pie text-xs"></i></button>
                     <button class="require-editor btn-edit-jug w-7 h-7 bg-white/90 hover:bg-white text-blue-600 rounded-full shadow transition-colors flex items-center justify-center" data-id="${jug.id}" title="Editar"><i class="fa-solid fa-pen text-xs"></i></button>
                     <button class="require-editor btn-del-jug w-7 h-7 bg-white/90 hover:bg-white text-rose-600 rounded-full shadow transition-colors flex items-center justify-center" data-id="${jug.id}" title="Eliminar"><i class="fa-solid fa-trash text-xs"></i></button>
