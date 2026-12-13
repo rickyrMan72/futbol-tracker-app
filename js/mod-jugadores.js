@@ -61,8 +61,13 @@ function cambiarTabFichaJugador(tab) {
         actualizarRadarChart();
     }
 
+    const posLive = document.getElementById('input-jugador-posicion')?.value;
+    const jugContext = (jugadorActivoModal && posLive)
+        ? { ...jugadorActivoModal, posicion: posLive }
+        : jugadorActivoModal;
+
     document.dispatchEvent(new CustomEvent('jugadorTabCambiado', {
-        detail: { jug: jugadorActivoModal, tab }
+        detail: { jug: jugContext, tab }
     }));
 }
 
@@ -651,7 +656,7 @@ export function initJugadores() {
         }
     };
 
-    const closeModJug = bindModal('modal-jugador', 'btn-open-modal-jugador', 'btn-close-modal-jugador', 'btn-cancel-modal-jugador', () => {
+    const resetModalJugadorState = () => {
         jugadorActivoModal = null;
         statsCargadasJugadorId = null;
         document.getElementById('form-jugador').reset();
@@ -672,7 +677,9 @@ export function initJugadores() {
             jugadorEvolucionChartInstance = null;
         }
         document.dispatchEvent(new CustomEvent('jugadorTabCambiado', { detail: { jug: null, tab: 'perfil' } }));
-    });
+    };
+
+    const closeModJug = bindModal('modal-jugador', 'btn-open-modal-jugador', 'btn-close-modal-jugador', 'btn-cancel-modal-jugador', resetModalJugadorState, resetModalJugadorState);
 
     const selectEstadoJug = document.getElementById('input-jugador-estado');
     if (selectEstadoJug) {

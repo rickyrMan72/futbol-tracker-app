@@ -41,10 +41,13 @@ export function confirmarAccion(mensaje, textoConfirmar = "Eliminar", colorConfi
     });
 }
 
-export function bindModal(idModal, idBtnOpen, idBtnClose, idBtnCancel, funcExtraOpen = null) {
+export function bindModal(idModal, idBtnOpen, idBtnClose, idBtnCancel, funcExtraOpen = null, funcExtraClose = null) {
     const modal = document.getElementById(idModal);
-    const openModal = () => { if(funcExtraOpen) funcExtraOpen(); modal.classList.remove('hidden'); };
-    const closeModal = () => modal.classList.add('hidden');
+    const openModal = () => { if (funcExtraOpen) funcExtraOpen(); modal.classList.remove('hidden'); };
+    const closeModal = () => {
+        modal.classList.add('hidden');
+        if (funcExtraClose) funcExtraClose();
+    };
     
     const btnOpen = document.getElementById(idBtnOpen);
     if (btnOpen) btnOpen.addEventListener('click', openModal);

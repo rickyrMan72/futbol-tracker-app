@@ -9,6 +9,7 @@ import {
     calcularPromediosEvaluacion,
     formatearMesNombre,
     formatearFechaCorta,
+    esPorteroPosicion,
     perfilPorPosicion
 } from './components/tecnificacion-criterios.js';
 import {
@@ -262,6 +263,10 @@ function crearBorradorEvaluacion(jug, baseEval = null, esEdicion = false) {
     const hoy = new Date();
     const hoyStr = hoy.toISOString().split('T')[0];
     const mesActual = `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, '0')}`;
+    const perfilDetectado = perfilPorPosicion(jug?.posicion);
+    const perfilBase = baseEval?.perfil === 'portero'
+        ? 'portero'
+        : (baseEval?.perfil === 'jugador' ? 'jugador' : null);
 
     if (baseEval && esEdicion) {
         return {
@@ -270,7 +275,7 @@ function crearBorradorEvaluacion(jug, baseEval = null, esEdicion = false) {
             mes: baseEval.mes || mesActual,
             mesNombre: baseEval.mesNombre || formatearMesNombre(baseEval.mes || mesActual),
             periodo: baseEval.periodo || prefs.periodoDefault || 'Mensual',
-            perfil: baseEval.perfil || perfilPorPosicion(jug?.posicion),
+            perfil: perfilBase || perfilDetectado,
             entrenador: baseEval.entrenador || prefs.entrenador || '',
             academiaSubtitulo: baseEval.academiaSubtitulo || prefs.academiaSubtitulo,
             academiaPie: baseEval.academiaPie || prefs.academiaPie,
@@ -288,7 +293,7 @@ function crearBorradorEvaluacion(jug, baseEval = null, esEdicion = false) {
         mes,
         mesNombre: formatearMesNombre(mes),
         periodo: prefs.periodoDefault || 'Mensual',
-        perfil: baseEval?.perfil || perfilPorPosicion(jug?.posicion),
+        perfil: perfilBase || perfilDetectado,
         entrenador: baseEval?.entrenador || prefs.entrenador || '',
         academiaSubtitulo: baseEval?.academiaSubtitulo || prefs.academiaSubtitulo,
         academiaPie: baseEval?.academiaPie || prefs.academiaPie,
@@ -307,7 +312,6 @@ function abrirInformeParaJugador(jug, evaluacion = null) {
     const mesActual = `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, '0')}`;
     const evalTarget = evaluacion
         || evalsJug.find(ev => ev.mes === mesActual)
-        || evalsJug[0]
         || null;
 
     abrirInformeEvaluacionModal({
@@ -379,6 +383,7 @@ function renderBannerPlantilla() {
     const evaluadosMes = jugadoresEquipo.filter(j => evaluadosMesIds.has(j.id)).length;
     const totalEvaluaciones = evaluacionesEquipo.length;
 
+    const prevSelectedId = document.getElementById('tec-banner-select-jugador')?.value || '';
     const optionsJug = jugadoresEquipo.length > 0
         ? jugadoresEquipo.map(j => `<option value="${j.id}">#${j.dorsal ?? '-'} ${escapeHtml(j.nombre)} (${escapeHtml(j.posicion || 'Jugador')})</option>`).join('')
         : '<option value="">Sin jugadores en plantilla</option>';
@@ -453,6 +458,9 @@ function renderBannerPlantilla() {
     }
 
     const sel = document.getElementById('tec-banner-select-jugador');
+    if (sel && prevSelectedId && jugadoresEquipo.some(j => j.id === prevSelectedId)) {
+        sel.value = prevSelectedId;
+    }
     document.getElementById('tec-banner-btn-evaluar')?.addEventListener('click', () => {
         const jugId = sel?.value;
         const jug = jugadoresEquipo.find(j => j.id === jugId);
@@ -560,10 +568,10 @@ function renderFormularioEvaluacionHTML(jug) {
                     <input type="month" id="tec-form-mes" value="${escapeHtml(editorDraft.mes)}" class="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs bg-white">
                 </div>
                 <div>
-                    <label for="tec-form-perfil" class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Plantilla</label>
+                    <label for="tec-form-perfil" class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Plantilla (${esPorteroPosicion(jug?.posicion) ? 'Portero' : 'Jugador'})</label>
                     <select id="tec-form-perfil" class="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs bg-white">
+                        <option value="jugador" ${editorDraft.perfil !== 'portero' ? 'selected' : ''}>Jugador de campo</option>
                         <option value="portero" ${editorDraft.perfil === 'portero' ? 'selected' : ''}>Portero</option>
-                        <option value="jugador" ${editorDraft.perfil === 'jugador' ? 'selected' : ''}>Jugador de campo</option>
                     </select>
                 </div>
             </div>
@@ -770,11 +778,15 @@ function bindTabEvaluacionEvents(jug, evalsJug) {
             editorDraft.mesNombre = formatearMesNombre(e.target.value);
         });
 
-        document.getElementById('tec-form-perfil')?.addEventListener('change', (e) => {
-            if (!editorDraft) return;
-            editorDraft.perfil = e.target.value === 'portero' ? 'portero' : 'jugador';
-            renderTabEvaluacion(jug);
-        });
+        const perfilSelectEl = document.getElementById('tec-form-perfil');
+        if (perfilSelectEl) {
+            perfilSelectEl.value = editorDraft.perfil === 'portero' ? 'portero' : 'jugador';
+            perfilSelectEl.addEventListener('change', (e) => {
+                if (!editorDraft) return;
+                editorDraft.perfil = e.target.value === 'portero' ? 'portero' : 'jugador';
+                renderTabEvaluacion(jug);
+            });
+        }
 
         const bindInput = (id, key) => {
             document.getElementById(id)?.addEventListener('input', (e) => {
@@ -1069,6 +1081,8 @@ export function initTecnificacion() {
         }
         if (prevJugId && prevJugId !== jug.id) {
             editorDraft = null;
+        } else if (editorDraft && !editorDraft.id && Object.keys(editorDraft.puntuaciones || {}).length === 0) {
+            editorDraft.perfil = perfilPorPosicion(jug.posicion);
         }
         renderTabEvaluacion(jug);
     });

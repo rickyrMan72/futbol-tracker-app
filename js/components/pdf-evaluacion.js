@@ -205,6 +205,7 @@ function updateInformeScoreSummary() {
 
 function syncInputsFromState() {
     if (!modalState) return;
+    modalState.perfil = modalState.perfil === 'portero' ? 'portero' : 'jugador';
     const setVal = (id, val) => {
         const el = document.getElementById(id);
         if (el) el.value = val ?? '';
@@ -346,7 +347,9 @@ function bindInformeEvents() {
                         modalState.evaluacionId = loaded.id || '';
                         modalState.fecha = loaded.fecha || modalState.fecha;
                         modalState.puntuaciones = { ...(loaded.puntuaciones || {}) };
-                        modalState.perfil = loaded.perfil || modalState.perfil;
+                        modalState.perfil = loaded.perfil === 'portero'
+                            ? 'portero'
+                            : (loaded.perfil === 'jugador' ? 'jugador' : perfilPorPosicion(modalState.jugador?.posicion));
                         modalState.entrenador = loaded.entrenador || modalState.entrenador;
                         modalState.academiaSubtitulo = loaded.academiaSubtitulo || modalState.academiaSubtitulo;
                         modalState.academiaPie = loaded.academiaPie || modalState.academiaPie;
@@ -354,10 +357,15 @@ function bindInformeEvents() {
                         modalState.objetivoProximo = loaded.objetivoProximo || '';
                         syncInputsFromState();
                     } else {
+                        const veniaDeGuardada = Boolean(modalState.evaluacionId);
                         modalState.evaluacionId = '';
                         const hoyStr = new Date().toISOString().split('T')[0];
                         if (/^\d{4}-\d{2}$/.test(raw)) {
                             modalState.fecha = hoyStr.startsWith(raw) ? hoyStr : `${raw}-01`;
+                        }
+                        if (veniaDeGuardada) {
+                            modalState.perfil = perfilPorPosicion(modalState.jugador?.posicion);
+                            syncInputsFromState();
                         }
                     }
                 }
@@ -429,6 +437,11 @@ export function abrirInformeEvaluacionModal({
     const ymDefault = evaluacion?.mes || `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, '0')}`;
     const mesNombreDefault = evaluacion?.mesNombre || formatearMesNombre(ymDefault);
 
+    const perfilDetectado = perfilPorPosicion(jugador?.posicion);
+    const perfilInicial = evaluacion?.perfil
+        ? (evaluacion.perfil === 'portero' ? 'portero' : 'jugador')
+        : perfilDetectado;
+
     modalState = {
         evaluacionId: evaluacion?.id || '',
         jugador,
@@ -437,7 +450,7 @@ export function abrirInformeEvaluacionModal({
         mes: ymDefault,
         mesNombre: mesNombreDefault,
         periodo: evaluacion?.periodo || 'Mensual',
-        perfil: evaluacion?.perfil || perfilPorPosicion(jugador?.posicion),
+        perfil: perfilInicial,
         entrenador: evaluacion?.entrenador || entrenadorDefault || '',
         academiaSubtitulo: evaluacion?.academiaSubtitulo || subtituloDefault || `${equipoNombre || 'Academia'}. Tecnificación de fútbol`,
         academiaPie: evaluacion?.academiaPie || pieDefault || (equipoNombre || 'TECNIFICACIÓN').toUpperCase(),

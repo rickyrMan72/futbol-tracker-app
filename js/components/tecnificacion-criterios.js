@@ -106,12 +106,18 @@ export const SECCIONES_JUGADOR = [
     }
 ];
 
+export function esPorteroPosicion(posicion) {
+    const p = String(posicion || '').trim().toLowerCase();
+    if (!p) return false;
+    return p.includes('porter') || p === 'por' || p === 'gk' || p.includes('arquero') || p.includes('guardameta');
+}
+
 export function perfilPorPosicion(posicion) {
-    return String(posicion || '').toLowerCase().includes('porter') ? 'portero' : 'jugador';
+    return esPorteroPosicion(posicion) ? 'portero' : 'jugador';
 }
 
 export function obtenerSeccionesPorPerfil(perfil) {
-    return perfil === 'portero' ? SECCIONES_PORTERO : SECCIONES_JUGADOR;
+    return String(perfil || '').toLowerCase() === 'portero' ? SECCIONES_PORTERO : SECCIONES_JUGADOR;
 }
 
 export function calcularPromediosEvaluacion(puntuaciones = {}, perfil = 'jugador') {
