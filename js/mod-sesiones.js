@@ -119,6 +119,98 @@ function renderListaEjerciciosSesion(seleccionados = [], tiemposGuardados = {}) 
     actualizarTiempoTotalModal();
 }
 
+function actualizarResumenAsistenciaModal() {
+    const resumenEl = document.getElementById('sesion-asistencia-resumen');
+    if (!resumenEl) return;
+    const totalElegibles = document.querySelectorAll('#sesion-jugadores-list .chk-jug').length;
+    const marcados = document.querySelectorAll('#sesion-jugadores-list .chk-jug:checked').length;
+    const totalLesionados = document.querySelectorAll('#sesion-jugadores-list .chk-jug-lesionado').length;
+
+    const textoLes = totalLesionados > 0
+        ? ` · ${totalLesionados} ${totalLesionados === 1 ? 'lesionado' : 'lesionados'}`
+        : '';
+    resumenEl.textContent = `${marcados} / ${totalElegibles} elegibles${textoLes}`;
+}
+
+function recogerAsistenciaModal() {
+    const lesionadosIds = new Set(
+        todosLosJugadores
+            .filter(j => j.equipoId === equipoIdActivo && j.estado === 'Lesionado')
+            .map(j => j.id)
+    );
+    return Array.from(document.querySelectorAll('#sesion-jugadores-list .chk-jug:checked'))
+        .map(cb => cb.value)
+        .filter(id => !lesionadosIds.has(id));
+}
+
+function renderListaAsistenciaSesion(asistenciaGuardada = null) {
+    const listEl = document.getElementById('sesion-jugadores-list');
+    if (!listEl) return;
+
+    const jugadoresEquipo = todosLosJugadores
+        .filter(j => j.equipoId === equipoIdActivo)
+        .sort((a, b) => (parseInt(a.dorsal, 10) || 0) - (parseInt(b.dorsal, 10) || 0));
+
+    if (jugadoresEquipo.length === 0) {
+        listEl.innerHTML = '<p class="text-sm text-slate-500">No hay jugadores en este equipo.</p>';
+        actualizarResumenAsistenciaModal();
+        return;
+    }
+
+    const esNueva = asistenciaGuardada === null;
+    const asistenciaSet = new Set(Array.isArray(asistenciaGuardada) ? asistenciaGuardada : []);
+    const elegibles = [];
+    const lesionados = [];
+
+    jugadoresEquipo.forEach(jug => {
+        if (jug.estado === 'Lesionado') lesionados.push(jug);
+        else elegibles.push(jug);
+    });
+
+    const elegiblesHtml = elegibles.length > 0
+        ? `<div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2">
+            ${elegibles.map(jug => {
+                const checked = esNueva ? true : asistenciaSet.has(jug.id);
+                const tocadoBadge = jug.estado === 'Tocado'
+                    ? '<span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-200 text-[10px] font-semibold shrink-0">Tocado</span>'
+                    : '';
+                return `
+                    <label class="flex items-center justify-between gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-purple-50/40 cursor-pointer text-xs sm:text-sm transition-colors">
+                        <span class="flex items-center gap-2 min-w-0">
+                            <input type="checkbox" value="${escapeHtml(jug.id)}" class="chk-jug rounded text-purple-600 focus:ring-purple-500 shrink-0" ${checked ? 'checked' : ''}>
+                            <span class="truncate text-slate-800 font-medium">#${escapeHtml(jug.dorsal ?? '-')} ${escapeHtml(jug.nombre)}</span>
+                        </span>
+                        ${tocadoBadge}
+                    </label>
+                `;
+            }).join('')}
+        </div>`
+        : '<p class="text-xs text-slate-500 italic">No hay jugadores disponibles (todos están lesionados).</p>';
+
+    const lesionadosHtml = lesionados.length > 0
+        ? `<div class="pt-2.5 border-t border-slate-200">
+            <div class="text-[11px] font-bold uppercase tracking-wider text-rose-600 flex items-center gap-1.5 mb-2">
+                <i class="fa-solid fa-truck-medical text-[10px]"></i>
+                <span>Lesionados — no participan (${lesionados.length})</span>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2">
+                ${lesionados.map(jug => `
+                    <label class="flex items-center justify-between gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-100 opacity-65 cursor-not-allowed text-xs sm:text-sm" title="Jugador lesionado: no elegible para sesiones">
+                        <span class="flex items-center gap-2 min-w-0">
+                            <input type="checkbox" value="${escapeHtml(jug.id)}" disabled class="chk-jug-lesionado rounded text-slate-400 cursor-not-allowed shrink-0">
+                            <span class="truncate text-slate-500 line-through">#${escapeHtml(jug.dorsal ?? '-')} ${escapeHtml(jug.nombre)}</span>
+                        </span>
+                        <span class="px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 border border-rose-200 text-[10px] font-bold shrink-0">Lesionado</span>
+                    </label>
+                `).join('')}
+            </div>
+        </div>`
+        : '';
+
+    listEl.innerHTML = elegiblesHtml + lesionadosHtml;
+    actualizarResumenAsistenciaModal();
+}
+
 export function initSesiones() {
     if (!auth.currentUser) return;
 
@@ -164,16 +256,21 @@ export function initSesiones() {
     const prepSesion = () => {
         if (!document.getElementById('form-sesion').dataset.editId) {
             renderListaEjerciciosSesion([], {});
-            
-            const jugadoresEquipo = todosLosJugadores.filter(j => j.equipoId === equipoIdActivo);
-            document.getElementById('sesion-jugadores-list').innerHTML = jugadoresEquipo.length > 0 
-                ? jugadoresEquipo.map(jug => `<label><input type="checkbox" value="${jug.id}" checked class="chk-jug"> #${jug.dorsal} ${jug.nombre}</label>`).join('<br>')
-                : '<p class="text-sm text-slate-500">No hay jugadores en este equipo.</p>';
+            renderListaAsistenciaSesion(null);
             
             document.getElementById('input-sesion-fecha').value = new Date().toISOString().split('T')[0];
             document.querySelector('#modal-sesion h3').innerText = "Planificar Sesión";
         }
     };
+
+    const jugadoresListEl = document.getElementById('sesion-jugadores-list');
+    if (jugadoresListEl) {
+        jugadoresListEl.addEventListener('change', (e) => {
+            if (e.target.closest('.chk-jug')) {
+                actualizarResumenAsistenciaModal();
+            }
+        });
+    }
 
     const ejerciciosListEl = document.getElementById('sesion-ejercicios-list');
     if (ejerciciosListEl) {
@@ -223,7 +320,7 @@ export function initSesiones() {
             ejercicios,
             tiemposEjercicios,
             duracionTotal,
-            asistencia: Array.from(document.querySelectorAll('.chk-jug:checked')).map(cb => cb.value),
+            asistencia: recogerAsistenciaModal(),
             equipoId: equipoIdActivo
         };
         if (!data.fecha) return alert("Falta fecha");
@@ -252,7 +349,7 @@ export function initSesiones() {
                 ejercicios,
                 tiemposEjercicios,
                 duracionTotal,
-                asistencia: Array.from(document.querySelectorAll('.chk-jug:checked')).map(cb => cb.value)
+                asistencia: recogerAsistenciaModal()
             };
             const equipoNombre = todosLosEquipos.find(eq => eq.id === equipoIdActivo)?.nombre || '';
             await exportarSesionPDF({
@@ -337,14 +434,7 @@ function bindSesionEvents(el, ses) {
         
         // Build the lists with checked states and session-specific exercise durations
         renderListaEjerciciosSesion(ses.ejercicios || [], ses.tiemposEjercicios || {});
-        
-        const jugadoresEquipo = todosLosJugadores.filter(j => j.equipoId === equipoIdActivo);
-        document.getElementById('sesion-jugadores-list').innerHTML = jugadoresEquipo.length > 0 
-            ? jugadoresEquipo.map(jug => {
-                const checked = (ses.asistencia || []).includes(jug.id) ? 'checked' : '';
-                return `<label><input type="checkbox" value="${jug.id}" class="chk-jug" ${checked}> #${jug.dorsal} ${jug.nombre}</label>`;
-              }).join('<br>')
-            : '<p class="text-sm text-slate-500">No hay jugadores en este equipo.</p>';
+        renderListaAsistenciaSesion(ses.asistencia || []);
 
         document.getElementById('form-sesion').dataset.editId = ses.id;
         document.querySelector('#modal-sesion h3').innerText = "Editar Sesión";
