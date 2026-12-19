@@ -1,13 +1,17 @@
-import { auth, db, doc, updateDoc, onSnapshot } from './firebase-config.js';
+import { auth, db, doc, getDoc, updateDoc, onSnapshot } from './firebase-config.js';
 import { bindModal, mostrarNotificacion, confirmarAccion } from './ui.js';
 import { equipoIdActivo } from './mod-jugadores.js';
+import { todosLosEquipos } from './mod-equipos.js';
 import { DEFAULT_ACCIONES, DEFAULT_ACCIONES_RIVAL, asegurarCornersEnLista } from './mod-directo.js';
 import {
     BASES_CAMPO_LABELS,
     DEFAULT_CAMPOS_PIZARRA,
+    ESTILOS_LINEA_LABELS,
+    PRESETS_CAMPOS_PIZARRA,
     drawConfiguredFieldOnCanvas,
     getCamposConfigurados,
     normalizarCampoConfig,
+    normalizarListaCampos,
     setCamposConfigurados
 } from './components/campos-pizarra.js';
 
@@ -67,6 +71,13 @@ export function initConfiguracion() {
     document.getElementById('btn-save-campo-config')?.addEventListener('click', guardarCampoConfig);
     document.getElementById('btn-reset-campos-defaults')?.addEventListener('click', restaurarCamposDefaults);
 
+    // Copiar configuración de campos a otros equipos
+    document.getElementById('btn-copiar-campos-equipos')?.addEventListener('click', abrirModalCopiarCampos);
+    document.getElementById('btn-close-modal-copiar-campos')?.addEventListener('click', cerrarModalCopiarCampos);
+    document.getElementById('btn-cancel-copiar-campos')?.addEventListener('click', cerrarModalCopiarCampos);
+    document.getElementById('btn-copiar-campos-toggle-all')?.addEventListener('click', toggleSeleccionTodosEquiposCopiar);
+    document.getElementById('btn-confirm-copiar-campos')?.addEventListener('click', ejecutarCopiaCamposEquipos);
+
     const previewInputIds = [
         'input-campo-nombre',
         'input-campo-base',
@@ -77,8 +88,12 @@ export function initConfiguracion() {
         'input-campo-color-lineas',
         'input-campo-opacidad',
         'input-campo-grosor',
+        'input-campo-estilo-lineas',
         'input-campo-filas',
         'input-campo-columnas',
+        'input-campo-zonas-colores',
+        'input-campo-paleta-zonas',
+        'input-campo-opacidad-zonas',
         'input-campo-franjas',
         'input-campo-linea-media',
         'input-campo-circulo',
@@ -93,6 +108,8 @@ export function initConfiguracion() {
         el.addEventListener(evt, () => {
             if (id === 'input-campo-base') {
                 actualizarControlesSegunBase(el.value);
+            } else if (id === 'input-campo-zonas-colores') {
+                actualizarControlesZonas();
             }
             actualizarEtiquetasVisualesCampo();
             renderPreviewCampoConfig();
@@ -363,6 +380,45 @@ async function guardarNuevaAccionGlobal() {
 // CONFIGURACIÓN CAMPOS DE PIZARRA
 // =========================
 
+function obtenerOtrosEquiposEditables() {
+    const uid = auth.currentUser?.uid;
+    if (!uid) return [];
+    return todosLosEquipos.filter(eq => {
+        if (!eq || eq.id === equipoIdActivo) return false;
+        if (!Array.isArray(eq.miembros) || !eq.miembros.includes(uid)) return false;
+        const rol = eq.roles?.[uid];
+        return rol === 'admin' || rol === 'editor';
+    });
+}
+
+function actualizarVisibilidadBotonCopiarCampos() {
+    const btn = document.getElementById('btn-copiar-campos-equipos');
+    if (!btn) return;
+    const otros = obtenerOtrosEquiposEditables();
+    btn.classList.toggle('hidden', otros.length === 0);
+}
+
+function renderPresetsCampos() {
+    const container = document.getElementById('list-presets-campos');
+    if (!container) return;
+    container.innerHTML = PRESETS_CAMPOS_PIZARRA.map(preset => `
+        <button type="button" class="btn-apply-preset-campo inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white hover:bg-emerald-50 text-slate-700 hover:text-emerald-700 border border-slate-200 hover:border-emerald-300 text-xs font-medium transition-colors shadow-sm" data-preset="${escapeHtml(preset.key)}" title="Cargar plantilla «${escapeHtml(preset.config.nombre)}» en el editor">
+            <i class="fa-solid ${escapeHtml(preset.icono)} text-[11px] text-emerald-600"></i>
+            ${escapeHtml(preset.etiqueta)}
+        </button>
+    `).join('');
+
+    container.querySelectorAll('.btn-apply-preset-campo').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const key = btn.getAttribute('data-preset');
+            const preset = PRESETS_CAMPOS_PIZARRA.find(p => p.key === key);
+            if (!preset) return;
+            cargarPresetEnFormulario(preset.config);
+            mostrarNotificacion(`Plantilla «${preset.etiqueta}» cargada. Pulsa «Añadir Campo» para guardarla.`);
+        });
+    });
+}
+
 function abrirModalConfigCampos() {
     if (!equipoIdActivo) {
         mostrarNotificacion('Selecciona un equipo primero', true);
@@ -371,6 +427,8 @@ function abrirModalConfigCampos() {
     const modal = document.getElementById('modal-config-campos');
     if (!modal) return;
     modal.classList.remove('hidden');
+    actualizarVisibilidadBotonCopiarCampos();
+    renderPresetsCampos();
     renderListaCamposConfig();
     const lista = getCamposConfigurados();
     if (lista.length > 0) {
@@ -387,8 +445,17 @@ function cerrarModalConfigCampos() {
     document.getElementById('modal-config-campos')?.classList.add('hidden');
 }
 
+function actualizarControlesZonas() {
+    const chk = document.getElementById('input-campo-zonas-colores');
+    const wrap = document.getElementById('wrap-campo-zonas-opciones');
+    if (wrap && chk) {
+        wrap.classList.toggle('hidden', !chk.checked);
+    }
+}
+
 function actualizarControlesSegunBase(base) {
     const wrapCuadricula = document.getElementById('wrap-campo-cuadricula');
+    const wrapEstiloLineas = document.getElementById('wrap-campo-estilo-lineas');
     const wrapLineaMedia = document.getElementById('wrap-opt-linea-media');
     const wrapCirculo = document.getElementById('wrap-opt-circulo');
     const wrapAreas = document.getElementById('wrap-opt-areas');
@@ -396,28 +463,33 @@ function actualizarControlesSegunBase(base) {
     const wrapCorners = document.getElementById('wrap-opt-corners');
 
     if (wrapCuadricula) wrapCuadricula.classList.toggle('hidden', base !== 'cuadricula');
-    if (wrapLineaMedia) wrapLineaMedia.classList.toggle('hidden', !['completo', 'completo-f7', 'rectangulo', 'cuadricula'].includes(base));
-    if (wrapCirculo) wrapCirculo.classList.toggle('hidden', !['completo', 'completo-f7', 'medio', 'rectangulo', 'cuadricula'].includes(base));
-    if (wrapAreas) wrapAreas.classList.toggle('hidden', !['completo', 'completo-f7', 'medio', 'area'].includes(base));
-    if (wrapPorterias) wrapPorterias.classList.toggle('hidden', !['completo', 'completo-f7', 'medio', 'area'].includes(base));
-    if (wrapCorners) wrapCorners.classList.toggle('hidden', !['completo', 'completo-f7', 'medio', 'area'].includes(base));
+    if (wrapEstiloLineas) wrapEstiloLineas.classList.toggle('hidden', !['completo', 'completo-f7', 'medio-f7', 'doble-area', 'rectangulo', 'cuadricula'].includes(base));
+    if (wrapLineaMedia) wrapLineaMedia.classList.toggle('hidden', !['completo', 'completo-f7', 'doble-area', 'rectangulo', 'cuadricula'].includes(base));
+    if (wrapCirculo) wrapCirculo.classList.toggle('hidden', !['completo', 'completo-f7', 'medio', 'medio-f7', 'doble-area', 'rectangulo', 'cuadricula'].includes(base));
+    if (wrapAreas) wrapAreas.classList.toggle('hidden', !['completo', 'completo-f7', 'medio', 'medio-f7', 'doble-area', 'area'].includes(base));
+    if (wrapPorterias) wrapPorterias.classList.toggle('hidden', !['completo', 'completo-f7', 'medio', 'medio-f7', 'doble-area', 'area'].includes(base));
+    if (wrapCorners) wrapCorners.classList.toggle('hidden', !['completo', 'completo-f7', 'medio', 'medio-f7', 'doble-area', 'area'].includes(base));
+    actualizarControlesZonas();
 }
 
 function actualizarEtiquetasVisualesCampo() {
     const bgEl = document.getElementById('input-campo-color-fondo');
     const lineEl = document.getElementById('input-campo-color-lineas');
     const opEl = document.getElementById('input-campo-opacidad');
+    const opZonasEl = document.getElementById('input-campo-opacidad-zonas');
     const wEl = document.getElementById('input-campo-ancho');
     const hEl = document.getElementById('input-campo-alto');
 
     const lblBg = document.getElementById('lbl-campo-color-fondo');
     const lblLine = document.getElementById('lbl-campo-color-lineas');
     const lblOp = document.getElementById('lbl-campo-opacidad');
+    const lblOpZonas = document.getElementById('lbl-campo-opacidad-zonas');
     const lblDims = document.getElementById('preview-campo-config-dims');
 
     if (lblBg && bgEl) lblBg.textContent = bgEl.value;
     if (lblLine && lineEl) lblLine.textContent = lineEl.value;
     if (lblOp && opEl) lblOp.textContent = `${Math.round((parseFloat(opEl.value) || 0.6) * 100)}%`;
+    if (lblOpZonas && opZonasEl) lblOpZonas.textContent = `${Math.round((parseFloat(opZonasEl.value) || 0.18) * 100)}%`;
     if (lblDims && wEl && hEl) lblDims.textContent = `${wEl.value || 600} × ${hEl.value || 400} px`;
 }
 
@@ -436,8 +508,12 @@ function leerCampoDesdeFormulario() {
         colorLineas: document.getElementById('input-campo-color-lineas')?.value,
         opacidadLineas: document.getElementById('input-campo-opacidad')?.value,
         grosorLinea: document.getElementById('input-campo-grosor')?.value,
+        estiloLineas: document.getElementById('input-campo-estilo-lineas')?.value || 'solida',
         filas: document.getElementById('input-campo-filas')?.value,
         columnas: document.getElementById('input-campo-columnas')?.value,
+        zonasColores: document.getElementById('input-campo-zonas-colores')?.checked,
+        paletaZonas: document.getElementById('input-campo-paleta-zonas')?.value || 'tactica',
+        opacidadZonas: document.getElementById('input-campo-opacidad-zonas')?.value,
         mostrarLineaMedia: document.getElementById('input-campo-linea-media')?.checked,
         mostrarCirculo: document.getElementById('input-campo-circulo')?.checked,
         mostrarAreas: document.getElementById('input-campo-areas')?.checked,
@@ -446,11 +522,7 @@ function leerCampoDesdeFormulario() {
     });
 }
 
-function cargarCampoEnFormulario(campo) {
-    const cfg = normalizarCampoConfig(campo);
-    campoEditandoId = cfg.id;
-
-    document.getElementById('input-campo-id').value = cfg.id;
+function aplicarValoresCampoEnFormulario(cfg) {
     document.getElementById('input-campo-nombre').value = cfg.nombre;
     document.getElementById('input-campo-visible').checked = cfg.visible !== false;
     document.getElementById('input-campo-base').value = cfg.base;
@@ -462,13 +534,25 @@ function cargarCampoEnFormulario(campo) {
     document.getElementById('input-campo-color-lineas').value = cfg.colorLineas;
     document.getElementById('input-campo-opacidad').value = cfg.opacidadLineas;
     document.getElementById('input-campo-grosor').value = cfg.grosorLinea;
+    document.getElementById('input-campo-estilo-lineas').value = cfg.estiloLineas || 'solida';
     document.getElementById('input-campo-filas').value = cfg.filas;
     document.getElementById('input-campo-columnas').value = cfg.columnas;
+    document.getElementById('input-campo-zonas-colores').checked = !!cfg.zonasColores;
+    document.getElementById('input-campo-paleta-zonas').value = cfg.paletaZonas || 'tactica';
+    document.getElementById('input-campo-opacidad-zonas').value = cfg.opacidadZonas ?? 0.18;
     document.getElementById('input-campo-linea-media').checked = cfg.mostrarLineaMedia !== false;
     document.getElementById('input-campo-circulo').checked = cfg.mostrarCirculo !== false;
     document.getElementById('input-campo-areas').checked = cfg.mostrarAreas !== false;
     document.getElementById('input-campo-porterias').checked = cfg.mostrarPorterias !== false;
     document.getElementById('input-campo-corners').checked = cfg.mostrarCorners !== false;
+}
+
+function cargarCampoEnFormulario(campo) {
+    const cfg = normalizarCampoConfig(campo);
+    campoEditandoId = cfg.id;
+
+    document.getElementById('input-campo-id').value = cfg.id;
+    aplicarValoresCampoEnFormulario(cfg);
 
     const titleEl = document.getElementById('title-form-campo-config');
     const saveBtn = document.getElementById('btn-save-campo-config');
@@ -483,27 +567,56 @@ function cargarCampoEnFormulario(campo) {
     renderListaCamposConfig();
 }
 
+function cargarPresetEnFormulario(presetConfig) {
+    const cfg = normalizarCampoConfig({ ...presetConfig, id: 'preset_tmp', visible: true });
+    campoEditandoId = null;
+
+    document.getElementById('input-campo-id').value = '';
+    aplicarValoresCampoEnFormulario(cfg);
+
+    const titleEl = document.getElementById('title-form-campo-config');
+    const saveBtn = document.getElementById('btn-save-campo-config');
+    const cancelBtn = document.getElementById('btn-cancel-campo-config');
+    if (titleEl) titleEl.textContent = `Nueva plantilla: ${cfg.nombre}`;
+    if (saveBtn) saveBtn.innerHTML = '<i class="fa-solid fa-plus mr-1.5"></i> Añadir Campo';
+    if (cancelBtn) cancelBtn.classList.remove('hidden');
+
+    actualizarControlesSegunBase(cfg.base);
+    actualizarEtiquetasVisualesCampo();
+    renderPreviewCampoConfig();
+    renderListaCamposConfig();
+    document.getElementById('input-campo-nombre')?.focus();
+}
+
 function resetFormCampoConfig() {
     campoEditandoId = null;
     document.getElementById('input-campo-id').value = '';
+    aplicarValoresCampoEnFormulario(normalizarCampoConfig({
+        id: 'nuevo_tmp',
+        nombre: '',
+        visible: true,
+        base: 'cuadricula',
+        ancho: 500,
+        alto: 380,
+        margen: 20,
+        colorFondo: '#10b981',
+        cespedFranjas: false,
+        colorLineas: '#ffffff',
+        opacidadLineas: 0.6,
+        grosorLinea: 2,
+        estiloLineas: 'discontinua',
+        filas: 2,
+        columnas: 3,
+        zonasColores: false,
+        paletaZonas: 'tactica',
+        opacidadZonas: 0.18,
+        mostrarLineaMedia: false,
+        mostrarCirculo: false,
+        mostrarAreas: false,
+        mostrarPorterias: false,
+        mostrarCorners: false
+    }));
     document.getElementById('input-campo-nombre').value = '';
-    document.getElementById('input-campo-visible').checked = true;
-    document.getElementById('input-campo-base').value = 'cuadricula';
-    document.getElementById('input-campo-ancho').value = 500;
-    document.getElementById('input-campo-alto').value = 380;
-    document.getElementById('input-campo-margen').value = 20;
-    document.getElementById('input-campo-color-fondo').value = '#10b981';
-    document.getElementById('input-campo-franjas').checked = false;
-    document.getElementById('input-campo-color-lineas').value = '#ffffff';
-    document.getElementById('input-campo-opacidad').value = 0.6;
-    document.getElementById('input-campo-grosor').value = 2;
-    document.getElementById('input-campo-filas').value = 2;
-    document.getElementById('input-campo-columnas').value = 3;
-    document.getElementById('input-campo-linea-media').checked = false;
-    document.getElementById('input-campo-circulo').checked = false;
-    document.getElementById('input-campo-areas').checked = false;
-    document.getElementById('input-campo-porterias').checked = false;
-    document.getElementById('input-campo-corners').checked = false;
 
     const titleEl = document.getElementById('title-form-campo-config');
     const saveBtn = document.getElementById('btn-save-campo-config');
@@ -601,11 +714,128 @@ async function guardarCampoConfig() {
 }
 
 async function restaurarCamposDefaults() {
-    const ok = await confirmarAccion('¿Restaurar la lista de campos a los 7 diseños predeterminados? Los ejercicios ya creados conservarán su dibujo.');
+    const ok = await confirmarAccion(`¿Restaurar la lista de campos a los ${DEFAULT_CAMPOS_PIZARRA.length} diseños predeterminados? Los ejercicios ya creados conservarán su dibujo.`);
     if (!ok) return;
     const defaults = JSON.parse(JSON.stringify(DEFAULT_CAMPOS_PIZARRA));
     await persistirCamposConfig(defaults, 'Campos restaurados por defecto');
     cargarCampoEnFormulario(defaults[0]);
+}
+
+function abrirModalCopiarCampos() {
+    const otros = obtenerOtrosEquiposEditables();
+    if (otros.length === 0) {
+        mostrarNotificacion('No tienes otros equipos propios donde editar la configuración', true);
+        return;
+    }
+
+    const modal = document.getElementById('modal-copiar-campos-equipos');
+    const resumen = document.getElementById('copiar-campos-resumen');
+    const listEl = document.getElementById('list-copiar-campos-equipos');
+    const toggleBtn = document.getElementById('btn-copiar-campos-toggle-all');
+    if (!modal || !listEl) return;
+
+    const listaActual = getCamposConfigurados();
+    const visibles = listaActual.filter(c => c.visible !== false).length;
+    const equipoOrigen = todosLosEquipos.find(e => e.id === equipoIdActivo);
+    const nombreOrigen = equipoOrigen?.nombre || 'el equipo actual';
+
+    if (resumen) {
+        resumen.textContent = `Se copiarán ${listaActual.length} campos (${visibles} visibles) desde «${nombreOrigen}».`;
+    }
+
+    listEl.innerHTML = otros.map(eq => {
+        const mod = eq.modalidad ? ` · ${eq.modalidad}` : '';
+        return `
+            <label class="flex items-center gap-2.5 p-2.5 rounded-lg border border-slate-200 hover:bg-blue-50/40 cursor-pointer transition-colors">
+                <input type="checkbox" class="chk-copiar-campo-equipo w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500" value="${escapeHtml(eq.id)}">
+                <div class="min-w-0 flex-1">
+                    <div class="text-sm font-semibold text-slate-800 truncate">${escapeHtml(eq.nombre || 'Equipo sin nombre')}</div>
+                    <div class="text-[11px] text-slate-500 truncate">${escapeHtml((eq.categoria || 'Sin categoría') + mod)}</div>
+                </div>
+            </label>
+        `;
+    }).join('');
+
+    if (toggleBtn) toggleBtn.textContent = 'Seleccionar todos';
+    modal.classList.remove('hidden');
+}
+
+function cerrarModalCopiarCampos() {
+    document.getElementById('modal-copiar-campos-equipos')?.classList.add('hidden');
+}
+
+function toggleSeleccionTodosEquiposCopiar() {
+    const checkboxes = Array.from(document.querySelectorAll('.chk-copiar-campo-equipo'));
+    if (checkboxes.length === 0) return;
+    const allChecked = checkboxes.every(cb => cb.checked);
+    checkboxes.forEach(cb => { cb.checked = !allChecked; });
+    const toggleBtn = document.getElementById('btn-copiar-campos-toggle-all');
+    if (toggleBtn) toggleBtn.textContent = allChecked ? 'Seleccionar todos' : 'Quitar selección';
+}
+
+async function ejecutarCopiaCamposEquipos() {
+    const checkboxes = Array.from(document.querySelectorAll('.chk-copiar-campo-equipo:checked'));
+    if (checkboxes.length === 0) {
+        mostrarNotificacion('Selecciona al menos un equipo destino', true);
+        return;
+    }
+
+    const modo = document.querySelector('input[name="modo-copia-campos"]:checked')?.value || 'reemplazar';
+    const equiposValidados = new Set(obtenerOtrosEquiposEditables().map(e => e.id));
+    const targetIds = checkboxes.map(cb => cb.value).filter(id => equiposValidados.has(id));
+    if (targetIds.length === 0) {
+        mostrarNotificacion('No se encontraron equipos destino válidos', true);
+        return;
+    }
+
+    const btn = document.getElementById('btn-confirm-copiar-campos');
+    const origHtml = btn ? btn.innerHTML : '';
+    if (btn) {
+        btn.disabled = true;
+        btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin mr-1.5"></i> Copiando...';
+    }
+
+    const fuente = normalizarListaCampos(getCamposConfigurados());
+    let okCount = 0;
+    const fallos = [];
+
+    try {
+        await Promise.all(targetIds.map(async (targetId) => {
+            try {
+                let listaFinal = fuente;
+                if (modo === 'combinar') {
+                    const snap = await getDoc(doc(db, 'equipos', targetId));
+                    const actuales = snap.exists() && Array.isArray(snap.data().configCampos)
+                        ? normalizarListaCampos(snap.data().configCampos)
+                        : normalizarListaCampos(DEFAULT_CAMPOS_PIZARRA);
+                    const idsExistentes = new Set(actuales.map(c => c.id));
+                    const nuevos = fuente.filter(c => !idsExistentes.has(c.id));
+                    listaFinal = [...actuales, ...nuevos];
+                }
+                await updateDoc(doc(db, 'equipos', targetId), { configCampos: listaFinal });
+                okCount++;
+            } catch (err) {
+                console.error(`Error copiando configCampos a ${targetId}:`, err);
+                const eqName = todosLosEquipos.find(e => e.id === targetId)?.nombre || targetId;
+                fallos.push(eqName);
+            }
+        }));
+
+        if (okCount > 0 && fallos.length === 0) {
+            const sufijo = modo === 'combinar' ? ' (combinado)' : '';
+            mostrarNotificacion(`Configuración copiada a ${okCount} ${okCount === 1 ? 'equipo' : 'equipos'}${sufijo}`);
+            cerrarModalCopiarCampos();
+        } else if (okCount > 0 && fallos.length > 0) {
+            mostrarNotificacion(`Copiado a ${okCount} equipos. Falló en: ${fallos.join(', ')}`, true);
+        } else {
+            mostrarNotificacion('No se pudo copiar la configuración a los equipos seleccionados', true);
+        }
+    } finally {
+        if (btn) {
+            btn.disabled = false;
+            btn.innerHTML = origHtml;
+        }
+    }
 }
 
 function renderListaCamposConfig() {
@@ -624,6 +854,14 @@ function renderListaCamposConfig() {
         const selected = campoEditandoId === campo.id;
         const baseLabel = BASES_CAMPO_LABELS[campo.base] || campo.base;
         const gridSuffix = campo.base === 'cuadricula' ? ` (${campo.filas}×${campo.columnas})` : '';
+        const extras = [];
+        if (campo.estiloLineas && campo.estiloLineas !== 'solida') {
+            extras.push(ESTILOS_LINEA_LABELS[campo.estiloLineas] || campo.estiloLineas);
+        }
+        if (campo.base === 'cuadricula' && campo.zonasColores) {
+            extras.push('Color');
+        }
+        const metaText = [baseLabel + gridSuffix, `${campo.ancho}×${campo.alto}`, ...extras].join(' · ');
 
         return `
             <div class="draggable-campo-config flex items-center justify-between gap-2 p-2.5 rounded-xl border transition-all bg-white shadow-sm ${selected ? 'border-emerald-500 ring-1 ring-emerald-200 bg-emerald-50/30' : 'border-slate-200 hover:border-slate-300'} ${visible ? '' : 'opacity-60'}" draggable="true" data-id="${escapeHtml(campo.id)}" data-index="${index}">
@@ -633,7 +871,7 @@ function renderListaCamposConfig() {
                     <span class="w-4 h-4 rounded border border-slate-300 shrink-0" style="background-color:${escapeHtml(campo.colorFondo)}" title="Color de fondo"></span>
                     <button type="button" class="btn-edit-campo-config text-left flex-1 min-w-0" data-id="${escapeHtml(campo.id)}">
                         <div class="font-semibold text-sm text-slate-800 truncate ${visible ? '' : 'line-through'}">${escapeHtml(campo.nombre)}</div>
-                        <div class="text-[11px] text-slate-500 truncate">${escapeHtml(baseLabel + gridSuffix)} · ${campo.ancho}×${campo.alto}</div>
+                        <div class="text-[11px] text-slate-500 truncate">${escapeHtml(metaText)}</div>
                     </button>
                 </div>
                 <div class="flex items-center gap-1 shrink-0">
