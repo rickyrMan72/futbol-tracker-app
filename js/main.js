@@ -11,7 +11,6 @@ import { initEstadisticas } from './mod-estadisticas.js';
 import { initConfiguracion } from './mod-configuracion.js';
 import { initColaboradores } from './mod-colaboradores.js';
 import { initTecnificacion } from './mod-tecnificacion.js';
-import { initPresencia, marcarPresenciaOffline } from './mod-presencia.js';
 import { exportarDatos, importarDatos } from './backup.js';
 
 let appInitialized = false;
@@ -59,7 +58,6 @@ document.addEventListener('DOMContentLoaded', () => {
 
     document.getElementById('btn-logout')?.addEventListener('click', async () => {
         try {
-            await marcarPresenciaOffline();
             await signOut(auth);
             window.location.reload();
         } catch (error) {
@@ -121,7 +119,6 @@ document.addEventListener('DOMContentLoaded', () => {
             initConfiguracion();
             initColaboradores();
             initTecnificacion();
-            initPresencia();
             appInitialized = true;
         } else {
             // Automatically sign in anonymously if no user is found

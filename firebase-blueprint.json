@@ -391,53 +391,6 @@
         }
       },
       "required": ["equipoId", "jugadorId", "ownerId", "fecha", "perfil", "puntuaciones"]
-    },
-    "Presencia": {
-      "title": "Presencia",
-      "description": "Estado de presencia en tiempo real de cada entrenador autenticado para el panel Superadmin",
-      "type": "object",
-      "properties": {
-        "uid": {
-          "type": "string",
-          "description": "UID de Firebase Auth del entrenador",
-          "maxLength": 128
-        },
-        "nombre": {
-          "type": "string",
-          "description": "Nombre visible del entrenador",
-          "maxLength": 100
-        },
-        "email": {
-          "type": "string",
-          "description": "Correo electrónico del entrenador (PII restringido a propietario y Superadmin)",
-          "maxLength": 160
-        },
-        "equipoId": {
-          "type": "string",
-          "description": "ID del equipo activo",
-          "maxLength": 128
-        },
-        "equipoNombre": {
-          "type": "string",
-          "description": "Nombre del equipo activo",
-          "maxLength": 100
-        },
-        "vista": {
-          "type": "string",
-          "description": "Sección actual de la aplicación",
-          "maxLength": 60
-        },
-        "online": {
-          "type": "boolean",
-          "description": "Indica si la sesión está abierta actualmente"
-        },
-        "lastSeen": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Timestamp del servidor del último latido de presencia"
-        }
-      },
-      "required": ["uid", "nombre", "equipoId", "equipoNombre", "vista", "online", "lastSeen"]
     }
   },
   "firestore": {
@@ -472,10 +425,6 @@
     "/jugadas/{jugadaId}": {
       "schema": "Jugada",
       "description": "Colección de jugadas de pizarra por equipo"
-    },
-    "/presencia/{userId}": {
-      "schema": "Presencia",
-      "description": "Colección de estado de conexión de entrenadores (solo lectura propia o Superadmin)"
     }
   }
 }

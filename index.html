@@ -711,62 +711,6 @@
                         <p class="text-xs text-amber-600 mt-2 font-medium hidden config-admin-only-warning">Solo el administrador del equipo puede modificar los campos de pizarra.</p>
                     </div>
 
-                    <!-- Superadmin Active Coaches Panel -->
-                    <div id="panel-superadmin-presencia" class="require-superadmin bg-white rounded-2xl p-6 border border-emerald-200 shadow-sm">
-                        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
-                            <div>
-                                <h3 class="text-lg font-bold text-slate-800 flex items-center gap-2">
-                                    <i class="fa-solid fa-signal text-emerald-500"></i> Entrenadores Conectados (Superadmin)
-                                </h3>
-                                <p class="text-sm text-slate-500 mt-0.5">Actividad reciente registrada automáticamente en Firestore (latido cada 90 s). En línea = activo en los últimos 3 minutos.</p>
-                            </div>
-                            <span id="superadmin-presencia-badge" class="px-3 py-1 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 text-xs font-bold self-start sm:self-center shrink-0">0 activos ahora</span>
-                        </div>
-
-                        <div class="grid grid-cols-3 gap-3 mb-4">
-                            <div class="rounded-xl border border-emerald-100 bg-emerald-50/60 p-3">
-                                <div class="text-[11px] font-bold uppercase tracking-wide text-emerald-700">En línea</div>
-                                <div id="superadmin-presencia-online" class="text-2xl font-extrabold text-emerald-800 mt-0.5">0</div>
-                            </div>
-                            <div class="rounded-xl border border-amber-100 bg-amber-50/60 p-3">
-                                <div class="text-[11px] font-bold uppercase tracking-wide text-amber-700">Recientes (15m)</div>
-                                <div id="superadmin-presencia-recientes" class="text-2xl font-extrabold text-amber-800 mt-0.5">0</div>
-                            </div>
-                            <div class="rounded-xl border border-slate-200 bg-slate-50 p-3">
-                                <div class="text-[11px] font-bold uppercase tracking-wide text-slate-500">Registrados</div>
-                                <div id="superadmin-presencia-total" class="text-2xl font-extrabold text-slate-800 mt-0.5">0</div>
-                            </div>
-                        </div>
-
-                        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
-                            <div class="relative flex-1">
-                                <i class="fa-solid fa-magnifying-glass text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 text-xs"></i>
-                                <input id="input-superadmin-search-presencia" type="text" placeholder="Buscar entrenador, email, equipo o sección..." class="w-full pl-8 pr-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500">
-                            </div>
-                            <div class="flex items-center gap-1.5 shrink-0">
-                                <button type="button" id="btn-presencia-filter-online" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 text-white transition-colors">Activos / Recientes</button>
-                                <button type="button" id="btn-presencia-filter-todos" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-600 transition-colors">Todos</button>
-                                <button type="button" id="btn-presencia-refresh" class="w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center transition-colors" title="Actualizar tiempos">
-                                    <i class="fa-solid fa-rotate text-xs"></i>
-                                </button>
-                            </div>
-                        </div>
-
-                        <div class="overflow-x-auto border border-slate-200 rounded-xl">
-                            <table class="min-w-full divide-y divide-slate-200 text-left text-sm text-slate-600">
-                                <thead class="bg-slate-50 text-slate-700 uppercase text-[11px] font-bold tracking-wider">
-                                    <tr>
-                                        <th scope="col" class="px-4 py-3">Entrenador</th>
-                                        <th scope="col" class="px-4 py-3">Estado</th>
-                                        <th scope="col" class="px-4 py-3">Equipo activo</th>
-                                        <th scope="col" class="px-4 py-3">Sección</th>
-                                    </tr>
-                                </thead>
-                                <tbody id="superadmin-presencia-list" class="divide-y divide-slate-100 bg-white"></tbody>
-                            </table>
-                        </div>
-                    </div>
-
                     <!-- Superadmin Read-Only Panel -->
                     <div id="panel-superadmin-equipos" class="require-superadmin bg-white rounded-2xl p-6 border border-amber-200 shadow-sm">
                         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
