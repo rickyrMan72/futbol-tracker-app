@@ -2,7 +2,7 @@ import { auth } from './firebase-config.js';
 import { ejerciciosApi } from './api/ejercicios.api.js';
 import { mostrarNotificacion, bindModal, confirmarAccion } from './ui.js';
 import { initCanvas, getCanvas, drawField, resizeCanvas, saveState, clearUndoStack, updateStepUI } from './components/pizarra.js';
-import { poblarSelectCampos } from './components/campos-pizarra.js';
+import { poblarSelectCampos, getCamposConfigurados, getCampoById } from './components/campos-pizarra.js';
 import { exportarEjercicioVideo } from './components/video-ejercicio.js';
 import { equipoIdActivo } from './mod-jugadores.js';
 import { todosLosEquipos } from './mod-equipos.js';
@@ -12,6 +12,182 @@ let unsubEjercicios = null;
 let viewModeEjercicios = localStorage.getItem('ejerciciosViewMode') || 'cards';
 let ejerciciosEventsBound = false;
 const contenedor = document.getElementById('lista-ejercicios-container');
+
+const filtrosEjercicios = {
+    search: '',
+    categoria: '',
+    intensidad: '',
+    modalidad: '',
+    campo: '',
+    jugadores: '',
+    etiqueta: ''
+};
+
+function normalizeText(str) {
+    return String(str ?? '')
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .trim();
+}
+
+function parseEtiquetasInput(raw) {
+    const seen = new Set();
+    const out = [];
+    String(raw || '')
+        .split(',')
+        .forEach(part => {
+            const clean = part.trim().replace(/^#+/, '').trim().slice(0, 28);
+            if (!clean) return;
+            const key = normalizeText(clean);
+            if (!key || seen.has(key)) return;
+            seen.add(key);
+            out.push(clean);
+        });
+    return out.slice(0, 10);
+}
+
+function obtenerEtiquetasEjercicio(ej) {
+    if (Array.isArray(ej?.etiquetas)) return ej.etiquetas.filter(Boolean);
+    if (typeof ej?.etiquetas === 'string') return parseEtiquetasInput(ej.etiquetas);
+    return [];
+}
+
+function coincideFiltroJugadores(textoJugadores, filtroRaw) {
+    const q = normalizeText(filtroRaw);
+    if (!q) return true;
+    const raw = normalizeText(textoJugadores);
+    if (!raw) return false;
+    if (raw.includes(q)) return true;
+
+    // If the user typed a number (e.g. "10"), also match formulas like "4v4+2" = 10 or "5+5" = 10
+    if (/^\d+$/.test(q)) {
+        const target = parseInt(q, 10);
+        const nums = raw.match(/\d+/g);
+        if (!nums) return false;
+        if (nums.some(n => parseInt(n, 10) === target)) return true;
+        if (/[v+x×]/i.test(raw) && nums.length >= 2) {
+            const sum = nums.reduce((acc, n) => acc + parseInt(n, 10), 0);
+            if (sum === target) return true;
+        }
+    }
+    return false;
+}
+
+function poblarFiltroCampos() {
+    const sel = document.getElementById('filter-ej-campo');
+    if (!sel) return;
+    const prev = filtrosEjercicios.campo || sel.value || '';
+    const map = new Map();
+    getCamposConfigurados().forEach(c => map.set(c.id, c.nombre));
+    todosLosEjercicios.forEach(ej => {
+        const id = ej.pizarraFondo || 'completo';
+        if (!map.has(id)) {
+            const cfg = getCampoById(id);
+            map.set(id, cfg?.nombre || id);
+        }
+    });
+
+    sel.innerHTML = '<option value="">Campo: Todos</option>';
+    map.forEach((nombre, id) => {
+        const opt = document.createElement('option');
+        opt.value = id;
+        opt.textContent = `Campo: ${nombre}`;
+        sel.appendChild(opt);
+    });
+    if (prev && Array.from(sel.options).some(o => o.value === prev)) {
+        sel.value = prev;
+    } else {
+        sel.value = '';
+        filtrosEjercicios.campo = '';
+    }
+}
+
+function poblarFiltroEtiquetas() {
+    const sel = document.getElementById('filter-ej-etiqueta');
+    if (!sel) return;
+    const prev = filtrosEjercicios.etiqueta || sel.value || '';
+    const tagMap = new Map();
+    todosLosEjercicios.forEach(ej => {
+        obtenerEtiquetasEjercicio(ej).forEach(tag => {
+            const key = normalizeText(tag);
+            if (key && !tagMap.has(key)) tagMap.set(key, tag);
+        });
+    });
+
+    const sorted = Array.from(tagMap.entries()).sort((a, b) => a[1].localeCompare(b[1], 'es'));
+    sel.innerHTML = '<option value="">Etiqueta: Todas</option>';
+    sorted.forEach(([key, label]) => {
+        const opt = document.createElement('option');
+        opt.value = key;
+        opt.textContent = `#${label}`;
+        sel.appendChild(opt);
+    });
+    if (prev && Array.from(sel.options).some(o => o.value === prev)) {
+        sel.value = prev;
+    } else {
+        sel.value = '';
+        filtrosEjercicios.etiqueta = '';
+    }
+}
+
+function hayFiltrosEjerciciosActivos() {
+    return Object.values(filtrosEjercicios).some(v => String(v || '').trim() !== '');
+}
+
+function limpiarFiltrosEjercicios() {
+    filtrosEjercicios.search = '';
+    filtrosEjercicios.categoria = '';
+    filtrosEjercicios.intensidad = '';
+    filtrosEjercicios.modalidad = '';
+    filtrosEjercicios.campo = '';
+    filtrosEjercicios.jugadores = '';
+    filtrosEjercicios.etiqueta = '';
+
+    const setVal = (id, v = '') => { const el = document.getElementById(id); if (el) el.value = v; };
+    setVal('filter-ej-search');
+    setVal('filter-ej-categoria');
+    setVal('filter-ej-intensidad');
+    setVal('filter-ej-modalidad');
+    setVal('filter-ej-campo');
+    setVal('filter-ej-jugadores');
+    setVal('filter-ej-etiqueta');
+    renderizar();
+}
+
+function obtenerEjerciciosFiltrados() {
+    const q = normalizeText(filtrosEjercicios.search);
+    return todosLosEjercicios.filter(ej => {
+        if (filtrosEjercicios.categoria && (ej.categoria || 'Táctico') !== filtrosEjercicios.categoria) return false;
+        if (filtrosEjercicios.intensidad && (ej.intensidad || '') !== filtrosEjercicios.intensidad) return false;
+        if (filtrosEjercicios.modalidad && (ej.modalidad || 'Ambos') !== filtrosEjercicios.modalidad) return false;
+        if (filtrosEjercicios.campo && (ej.pizarraFondo || 'completo') !== filtrosEjercicios.campo) return false;
+        if (filtrosEjercicios.jugadores && !coincideFiltroJugadores(ej.jugadores, filtrosEjercicios.jugadores)) return false;
+
+        const tags = obtenerEtiquetasEjercicio(ej);
+        if (filtrosEjercicios.etiqueta) {
+            const hasTag = tags.some(t => normalizeText(t) === filtrosEjercicios.etiqueta);
+            if (!hasTag) return false;
+        }
+
+        if (q) {
+            const campoNombre = getCampoById(ej.pizarraFondo || 'completo')?.nombre || '';
+            const haystack = normalizeText([
+                ej.nombre,
+                ej.descripcion,
+                ej.material,
+                ej.categoria,
+                ej.intensidad,
+                ej.modalidad,
+                ej.jugadores,
+                campoNombre,
+                tags.join(' ')
+            ].join(' '));
+            if (!haystack.includes(q)) return false;
+        }
+        return true;
+    });
+}
 
 function escapeHtml(text) {
     return String(text ?? '')
@@ -85,6 +261,7 @@ function obtenerSnapshotEjercicioModal() {
         intensidad: document.getElementById('input-intensidad').value || '',
         jugadores: document.getElementById('input-jugadores').value || '',
         material: document.getElementById('input-material').value || '',
+        etiquetas: parseEtiquetasInput(document.getElementById('input-etiquetas')?.value),
         descripcion: document.getElementById('input-descripcion').value || '',
         pizarraFondo: document.getElementById('pizarra-fondo').value || 'completo',
         pizarraState: canvas ? JSON.stringify(canvas.toJSON([
@@ -111,6 +288,7 @@ function cargarEjercicios() {
 export function initEjercicios() {
     cargarEjercicios();
     poblarSelectCampos(document.getElementById('pizarra-fondo'));
+    poblarFiltroCampos();
 
     const btnViewCards = document.getElementById('btn-ejercicios-view-cards');
     const btnViewList = document.getElementById('btn-ejercicios-view-list');
@@ -155,11 +333,31 @@ export function initEjercicios() {
 
     document.addEventListener('camposConfigActualizados', () => {
         const selFondo = document.getElementById('pizarra-fondo');
-        if (!selFondo) return;
-        const modal = document.getElementById('modal-ejercicio');
-        const enEdicion = modal && !modal.classList.contains('hidden');
-        poblarSelectCampos(selFondo, selFondo.value || null, { incluirOcultoActual: enEdicion });
+        if (selFondo) {
+            const modal = document.getElementById('modal-ejercicio');
+            const enEdicion = modal && !modal.classList.contains('hidden');
+            poblarSelectCampos(selFondo, selFondo.value || null, { incluirOcultoActual: enEdicion });
+        }
+        poblarFiltroCampos();
+        renderizar();
     });
+
+    const bindEjFilter = (id, key, evt = 'input') => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.addEventListener(evt, () => {
+            filtrosEjercicios[key] = el.value;
+            renderizar();
+        });
+    };
+    bindEjFilter('filter-ej-search', 'search', 'input');
+    bindEjFilter('filter-ej-categoria', 'categoria', 'change');
+    bindEjFilter('filter-ej-intensidad', 'intensidad', 'change');
+    bindEjFilter('filter-ej-modalidad', 'modalidad', 'change');
+    bindEjFilter('filter-ej-campo', 'campo', 'change');
+    bindEjFilter('filter-ej-jugadores', 'jugadores', 'input');
+    bindEjFilter('filter-ej-etiqueta', 'etiqueta', 'change');
+    document.getElementById('btn-ej-clear-filters')?.addEventListener('click', limpiarFiltrosEjercicios);
 
     const updateDuracion = () => {
         const tr = parseFloat(document.getElementById('input-tiempo-rep').value) || 0;
@@ -231,6 +429,7 @@ export function initEjercicios() {
             intensidad: document.getElementById('input-intensidad').value,
             jugadores: document.getElementById('input-jugadores').value,
             material: document.getElementById('input-material').value,
+            etiquetas: parseEtiquetasInput(document.getElementById('input-etiquetas')?.value),
             descripcion: document.getElementById('input-descripcion').value,
             pizarraFondo: document.getElementById('pizarra-fondo').value,
             pizarraState: canvas ? JSON.stringify(canvas.toJSON(['id', 'isPlayer', 'isBall', 'isCone', 'isPortero', 'isPica', 'isMiniPorteria', 'isPorteria', 'isZonaRect', 'rectTrama', 'strokeUniform', 'playerDorsal', 'playerNombre', 'playerColor', 'playerScale', 'keyframes', 'isFieldLine', 'hasControls', 'hasBorders', 'lockScalingX', 'lockScalingY', 'lockRotation'])) : null,
@@ -316,6 +515,8 @@ export function initEjercicios() {
             document.getElementById('input-intensidad').value = ej.intensidad || '';
             document.getElementById('input-jugadores').value = ej.jugadores || '';
             document.getElementById('input-material').value = ej.material || '';
+            const inputEtiq = document.getElementById('input-etiquetas');
+            if (inputEtiq) inputEtiq.value = obtenerEtiquetasEjercicio(ej).join(', ');
             document.getElementById('input-descripcion').value = ej.descripcion || '';
             poblarSelectCampos(document.getElementById('pizarra-fondo'), ej.pizarraFondo || 'completo', { incluirOcultoActual: true });
 
@@ -430,24 +631,75 @@ export function initEjercicios() {
             }
             return;
         }
+        const btnFilterTag = e.target.closest('.btn-filter-ej-tag');
+        if (btnFilterTag) {
+            e.preventDefault();
+            e.stopPropagation();
+            const key = btnFilterTag.getAttribute('data-tag') || '';
+            filtrosEjercicios.etiqueta = filtrosEjercicios.etiqueta === key ? '' : key;
+            const selTag = document.getElementById('filter-ej-etiqueta');
+            if (selTag) selTag.value = filtrosEjercicios.etiqueta;
+            renderizar();
+            return;
+        }
     });
 }
 
 function renderizar() {
     const btnAdd = document.getElementById('btn-open-modal');
+    const filtrosBar = document.getElementById('ejercicios-filtros-bar');
+    const countEl = document.getElementById('ejercicios-filter-count');
+    const clearBtn = document.getElementById('btn-ej-clear-filters');
+
     if (!equipoIdActivo) {
         contenedor.className = 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6';
         contenedor.innerHTML = `<div class="col-span-full py-10 text-slate-400 text-center"><p>Selecciona un equipo para ver los ejercicios.</p></div>`;
         if (btnAdd) btnAdd.disabled = true;
+        if (filtrosBar) filtrosBar.classList.add('hidden');
         return;
     }
     if (btnAdd) btnAdd.disabled = false;
+    if (filtrosBar) filtrosBar.classList.remove('hidden');
+
+    poblarFiltroCampos();
+    poblarFiltroEtiquetas();
+
+    const filtrados = obtenerEjerciciosFiltrados();
+    const filtrosActivos = hayFiltrosEjerciciosActivos();
+
+    if (clearBtn) clearBtn.classList.toggle('hidden', !filtrosActivos);
+    if (countEl) {
+        countEl.textContent = filtrosActivos
+            ? `${filtrados.length} de ${todosLosEjercicios.length} ejercicios`
+            : `${todosLosEjercicios.length} ${todosLosEjercicios.length === 1 ? 'ejercicio' : 'ejercicios'}`;
+    }
 
     if (todosLosEjercicios.length === 0) {
         contenedor.className = 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6';
         contenedor.innerHTML = `<div class="col-span-full py-10 text-slate-400 text-center"><p>No hay ejercicios en este equipo.</p></div>`;
         return;
     }
+
+    if (filtrados.length === 0) {
+        contenedor.className = 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6';
+        contenedor.innerHTML = `<div class="col-span-full py-10 text-slate-400 text-center space-y-2">
+            <i class="fa-solid fa-magnifying-glass text-2xl text-slate-300"></i>
+            <p class="text-sm">Ningún ejercicio coincide con los filtros aplicados.</p>
+            <button type="button" id="btn-ej-empty-clear" class="mt-1 px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-medium transition-colors">Limpiar filtros</button>
+        </div>`;
+        contenedor.querySelector('#btn-ej-empty-clear')?.addEventListener('click', limpiarFiltrosEjercicios);
+        return;
+    }
+
+    const renderTagsHtml = (ej) => {
+        const tags = obtenerEtiquetasEjercicio(ej);
+        if (tags.length === 0) return '';
+        return tags.map(t => {
+            const key = normalizeText(t);
+            const active = filtrosEjercicios.etiqueta === key;
+            return `<button type="button" class="btn-filter-ej-tag text-[10px] font-semibold px-1.5 py-0.5 rounded border transition-colors ${active ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-indigo-50 text-indigo-700 border-indigo-200 hover:bg-indigo-100'}" data-tag="${escapeHtml(key)}" title="Filtrar por #${escapeHtml(t)}">#${escapeHtml(t)}</button>`;
+        }).join('');
+    };
 
     if (viewModeEjercicios === 'list') {
         contenedor.className = 'w-full overflow-x-auto pb-4';
@@ -460,7 +712,7 @@ function renderizar() {
                                 <th scope="col" class="px-4 py-3">Ejercicio</th>
                                 <th scope="col" class="px-4 py-3 text-center">Categoría</th>
                                 <th scope="col" class="px-4 py-3">Tiempo / Carga</th>
-                                <th scope="col" class="px-4 py-3">Jugadores / Material</th>
+                                <th scope="col" class="px-4 py-3">Campo / Jugadores</th>
                                 <th scope="col" class="px-4 py-3 text-right">Acciones</th>
                             </tr>
                         </thead>
@@ -471,10 +723,12 @@ function renderizar() {
         `;
 
         const tbody = contenedor.querySelector('#table-ejercicios-body');
-        todosLosEjercicios.forEach(ej => {
+        filtrados.forEach(ej => {
             const catColor = ej.categoria === 'Táctico'
                 ? 'bg-blue-50 text-blue-700 border-blue-200'
                 : (ej.categoria === 'Físico' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-amber-50 text-amber-700 border-amber-200');
+            const campoNombre = getCampoById(ej.pizarraFondo || 'completo')?.nombre || '';
+            const tagsHtml = renderTagsHtml(ej);
 
             const thumbHTML = ej.pizarraImage
                 ? `<img src="${ej.pizarraImage}" class="w-14 h-9 object-cover rounded-md border border-slate-200 bg-emerald-600 shrink-0" alt="${escapeHtml(ej.nombre)}">`
@@ -489,6 +743,7 @@ function renderizar() {
                         <div class="min-w-0">
                             <div class="font-bold text-slate-800 truncate max-w-[220px] sm:max-w-[300px]" title="${escapeHtml(ej.nombre)}">${escapeHtml(ej.nombre)}</div>
                             ${ej.descripcion ? `<div class="text-xs text-slate-500 truncate max-w-[220px] sm:max-w-[300px]" title="${escapeHtml(ej.descripcion)}">${escapeHtml(ej.descripcion)}</div>` : ''}
+                            ${tagsHtml ? `<div class="flex flex-wrap gap-1 mt-1">${tagsHtml}</div>` : ''}
                         </div>
                     </div>
                 </td>
@@ -504,6 +759,7 @@ function renderizar() {
                 </td>
                 <td class="px-4 py-3">
                     <div class="text-xs text-slate-700 flex flex-wrap items-center gap-1.5">
+                        ${campoNombre ? `<span class="bg-emerald-50 text-emerald-700 px-2 py-0.5 rounded border border-emerald-200 font-medium whitespace-nowrap"><i class="fa-solid fa-border-all mr-1 text-emerald-500"></i>${escapeHtml(campoNombre)}</span>` : ''}
                         ${ej.jugadores ? `<span class="bg-slate-100 px-2 py-0.5 rounded border border-slate-200 font-medium whitespace-nowrap"><i class="fa-solid fa-users mr-1 text-slate-400"></i>${escapeHtml(ej.jugadores)}</span>` : ''}
                         ${(ej.modalidad && ej.modalidad !== 'Ambos') ? `<span class="bg-slate-100 px-2 py-0.5 rounded border border-slate-200 font-medium whitespace-nowrap">${escapeHtml(ej.modalidad)}</span>` : ''}
                     </div>
@@ -533,21 +789,23 @@ function renderizar() {
 
     contenedor.className = 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6';
     contenedor.innerHTML = '';
-    todosLosEjercicios.forEach(ej => {
+    filtrados.forEach(ej => {
         let color = ej.categoria === 'Táctico' ? 'bg-blue-500' : (ej.categoria === 'Físico' ? 'bg-emerald-500' : 'bg-amber-500');
-        
+        const campoNombre = getCampoById(ej.pizarraFondo || 'completo')?.nombre || '';
+        const tagsHtml = renderTagsHtml(ej);
+
         let headerHTML = '';
         if (ej.pizarraImage) {
             headerHTML = `
             <div class="h-32 bg-emerald-600 relative overflow-hidden flex items-center justify-center">
                 <img src="${ej.pizarraImage}" class="w-full h-full object-cover mix-blend-luminosity opacity-80 hover:mix-blend-normal hover:opacity-100 transition-all duration-300">
-                <span class="absolute top-2 right-2 ${color} text-white text-xs px-2 py-1 rounded shadow">${ej.categoria}</span>
+                <span class="absolute top-2 right-2 ${color} text-white text-xs px-2 py-1 rounded shadow">${escapeHtml(ej.categoria || 'Táctico')}</span>
             </div>`;
         } else {
             headerHTML = `
             <div class="h-32 bg-slate-800 flex items-center justify-center relative">
                 <i class="fa-solid fa-pen text-3xl text-slate-600"></i>
-                <span class="absolute top-2 right-2 ${color} text-white text-xs px-2 py-1 rounded shadow">${ej.categoria}</span>
+                <span class="absolute top-2 right-2 ${color} text-white text-xs px-2 py-1 rounded shadow">${escapeHtml(ej.categoria || 'Táctico')}</span>
             </div>`;
         }
 
@@ -556,26 +814,29 @@ function renderizar() {
         
         const badgeDuracion = ej.duracion ? `<span class="text-[10px] font-bold text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded flex-shrink-0 border border-slate-200" title="Duración Total"><i class="fa-regular fa-clock mr-1"></i>${ej.duracion}m</span>` : '';
         const badgeReps = (ej.repeticiones && ej.repeticiones > 1) ? `<span class="text-[10px] font-bold text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded flex-shrink-0 border border-slate-200" title="Repeticiones"><i class="fa-solid fa-repeat mr-1"></i>${ej.repeticiones}x${ej.tiempoRep}'</span>` : '';
-        const badgeIntensidad = ej.intensidad ? `<span class="text-[10px] font-bold text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded flex-shrink-0 border border-slate-200" title="Intensidad"><i class="fa-solid fa-fire mr-1"></i>${ej.intensidad}</span>` : '';
-        const badgeJugadores = ej.jugadores ? `<span class="text-[10px] font-bold text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded flex-shrink-0 border border-slate-200" title="Jugadores"><i class="fa-solid fa-users mr-1"></i>${ej.jugadores}</span>` : '';
-        const badgeModalidad = (ej.modalidad && ej.modalidad !== 'Ambos') ? `<span class="text-[10px] font-bold text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded flex-shrink-0 border border-slate-200" title="Modalidad"><i class="fa-solid fa-futbol mr-1"></i>${ej.modalidad}</span>` : '';
+        const badgeIntensidad = ej.intensidad ? `<span class="text-[10px] font-bold text-orange-700 bg-orange-50 px-1.5 py-0.5 rounded flex-shrink-0 border border-orange-200" title="Intensidad"><i class="fa-solid fa-fire mr-1"></i>${escapeHtml(ej.intensidad)}</span>` : '';
+        const badgeJugadores = ej.jugadores ? `<span class="text-[10px] font-bold text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded flex-shrink-0 border border-slate-200" title="Jugadores"><i class="fa-solid fa-users mr-1"></i>${escapeHtml(ej.jugadores)}</span>` : '';
+        const badgeModalidad = (ej.modalidad && ej.modalidad !== 'Ambos') ? `<span class="text-[10px] font-bold text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded flex-shrink-0 border border-slate-200" title="Modalidad"><i class="fa-solid fa-futbol mr-1"></i>${escapeHtml(ej.modalidad)}</span>` : '';
+        const badgeCampo = campoNombre ? `<span class="text-[10px] font-semibold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded flex-shrink-0 border border-emerald-200" title="Tipo de campo"><i class="fa-solid fa-border-all mr-1"></i>${escapeHtml(campoNombre)}</span>` : '';
 
         card.innerHTML = `
             <button class="require-editor btn-del absolute top-2 left-2 z-10 w-8 h-8 bg-red-500 hover:bg-red-600 text-white rounded-full drop-shadow-md flex items-center justify-center cursor-pointer transition-colors" title="Eliminar ejercicio" data-id="${ej.id}"><i class="fa-solid fa-trash pointer-events-none"></i></button>
             ${headerHTML}
             <div class="p-4 flex flex-col flex-1">
                 <div class="flex flex-col gap-1 mb-2">
-                    <h4 class="font-bold text-lg leading-tight text-slate-800">${ej.nombre}</h4>
+                    <h4 class="font-bold text-lg leading-tight text-slate-800">${escapeHtml(ej.nombre)}</h4>
                     <div class="flex flex-wrap gap-1 mt-1">
                         ${badgeDuracion}
                         ${badgeReps}
                         ${badgeIntensidad}
                         ${badgeJugadores}
                         ${badgeModalidad}
+                        ${badgeCampo}
                     </div>
+                    ${tagsHtml ? `<div class="flex flex-wrap gap-1 mt-1">${tagsHtml}</div>` : ''}
                 </div>
-                ${ej.material ? `<p class="text-[11px] font-medium text-amber-700 bg-amber-50 px-2 py-1 rounded border border-amber-100 mb-2 truncate"><i class="fa-solid fa-bullseye mr-1"></i>${ej.material}</p>` : ''}
-                <p class="text-sm text-slate-500 line-clamp-3 mb-4 flex-1 whitespace-pre-wrap">${ej.descripcion}</p>
+                ${ej.material ? `<p class="text-[11px] font-medium text-amber-700 bg-amber-50 px-2 py-1 rounded border border-amber-100 mb-2 truncate"><i class="fa-solid fa-bullseye mr-1"></i>${escapeHtml(ej.material)}</p>` : ''}
+                <p class="text-sm text-slate-500 line-clamp-3 mb-4 flex-1 whitespace-pre-wrap">${escapeHtml(ej.descripcion)}</p>
                 <div class="flex items-center gap-2 mt-auto">
                     <button type="button" class="btn-export-video flex-1 py-2 px-2.5 bg-slate-800 hover:bg-slate-900 text-white rounded-lg text-xs sm:text-sm font-medium transition-colors flex items-center justify-center gap-1.5" data-id="${ej.id}" title="Exportar ejercicio en vídeo ligero para compartir">
                         <i class="fa-solid fa-video"></i> Vídeo
