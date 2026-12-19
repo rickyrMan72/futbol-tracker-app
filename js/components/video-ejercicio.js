@@ -1,5 +1,5 @@
 import { mostrarNotificacion } from '../ui.js';
-import { canvasDims, drawFieldOnCanvas, getPosForStep } from './pizarra.js';
+import { drawFieldOnCanvas, getFieldDims, getFieldBackgroundColor, getPosForStep } from './pizarra.js';
 
 const VIDEO_W = 960;
 const VIDEO_H = 720;
@@ -789,7 +789,7 @@ export async function exportarEjercicioVideo(ejercicio, { equipoNombre = '' } = 
         if (cancelled) return;
 
         const fieldType = ejercicio.pizarraFondo || 'completo';
-        const dims = canvasDims[fieldType] || canvasDims.completo;
+        const dims = getFieldDims(fieldType);
 
         const offEl = document.createElement('canvas');
         offEl.width = dims.w;
@@ -798,7 +798,7 @@ export async function exportarEjercicioVideo(ejercicio, { equipoNombre = '' } = 
         staticCanvas = new fabric.StaticCanvas(offEl, {
             width: dims.w,
             height: dims.h,
-            backgroundColor: '#10b981',
+            backgroundColor: getFieldBackgroundColor(fieldType),
             renderOnAddRemove: false
         });
 

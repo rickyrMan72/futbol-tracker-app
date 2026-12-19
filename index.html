@@ -28,7 +28,8 @@
         body:not(.role-superadmin) .require-superadmin { display: none !important; }
         
         /* Show warnings when tools are hidden */
-        body.role-viewer #config-admin-warning, body.role-editor #config-admin-warning { display: block !important; }
+        body.role-viewer #config-admin-warning, body.role-editor #config-admin-warning,
+        body.role-viewer .config-admin-only-warning, body.role-editor .config-admin-only-warning { display: block !important; }
         /* Disable interaction on lists for viewers */
         body.role-viewer #directo-jugadores-list { pointer-events: none; }
         body.role-viewer #directo-acciones-list { pointer-events: none; }
@@ -624,6 +625,15 @@
                         <p class="text-xs text-amber-600 mt-2 font-medium hidden" id="config-admin-warning">Solo el administrador del equipo puede modificar la configuración global.</p>
                     </div>
 
+                    <!-- Exercises / Pitch Settings -->
+                    <div class="bg-white rounded-2xl p-6 border border-slate-200 shadow-sm">
+                        <h3 class="text-lg font-bold text-slate-800 mb-4 flex items-center"><i class="fa-solid fa-border-all text-emerald-500 mr-2"></i> Ejercicios y Pizarra</h3>
+                        <p class="text-sm text-slate-500 mb-4">Personaliza el desplegable de campos al crear o editar ejercicios: elige qué opciones son visibles para los usuarios, cambia su orden y edita el diseño (dimensiones, colores y líneas).</p>
+
+                        <button id="btn-config-campos" class="require-admin bg-emerald-50 hover:bg-emerald-100 text-emerald-600 px-4 py-2 rounded-lg font-medium transition-colors border border-emerald-200 flex items-center"><i class="fa-solid fa-sliders mr-2 w-5"></i> Configurar Campos de Pizarra</button>
+                        <p class="text-xs text-amber-600 mt-2 font-medium hidden config-admin-only-warning">Solo el administrador del equipo puede modificar los campos de pizarra.</p>
+                    </div>
+
                     <!-- Superadmin Read-Only Panel -->
                     <div id="panel-superadmin-equipos" class="require-superadmin bg-white rounded-2xl p-6 border border-amber-200 shadow-sm">
                         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
@@ -838,6 +848,177 @@
             </div>
             <div class="px-6 py-4 border-t flex justify-end">
                 <button id="btn-done-modal-global-acciones" class="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg font-medium transition-colors cursor-pointer">Hecho</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL CONFIG CAMPOS DE PIZARRA -->
+    <div id="modal-config-campos" class="fixed inset-0 bg-slate-900 bg-opacity-50 hidden flex items-center justify-center p-3 sm:p-4 fade-in z-[60]">
+        <div class="bg-white rounded-2xl shadow-2xl w-full max-w-5xl overflow-hidden flex flex-col max-h-[92vh]">
+            <div class="px-5 sm:px-6 py-4 border-b border-slate-100 flex justify-between items-start gap-3">
+                <div>
+                    <h3 class="font-bold text-lg text-slate-800 flex items-center gap-2">
+                        <i class="fa-solid fa-border-all text-emerald-600"></i>
+                        Configurar Campos de Pizarra
+                    </h3>
+                    <p class="text-xs sm:text-sm text-slate-500 mt-0.5">Define el diseño de cada campo y qué opciones aparecen visibles en Editar / Nuevo Ejercicio.</p>
+                </div>
+                <button type="button" id="btn-close-modal-config-campos" class="text-slate-400 hover:text-slate-600 p-1"><i class="fa-solid fa-xmark text-xl"></i></button>
+            </div>
+
+            <div class="p-4 sm:p-6 overflow-y-auto flex-1 grid grid-cols-1 lg:grid-cols-12 gap-5">
+                <!-- Columna izquierda: Lista -->
+                <div class="lg:col-span-5 flex flex-col gap-3 min-w-0">
+                    <div class="flex items-center justify-between gap-2">
+                        <div class="flex items-center gap-2">
+                            <h4 class="font-bold text-sm text-slate-800">Campos</h4>
+                            <span id="config-campos-count" class="text-[11px] font-semibold text-slate-500 bg-slate-100 px-2 py-0.5 rounded-full">0 visibles</span>
+                        </div>
+                        <div class="flex items-center gap-1.5">
+                            <button type="button" id="btn-reset-campos-defaults" class="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-lg text-xs font-medium transition-colors" title="Restaurar los 7 campos por defecto">
+                                <i class="fa-solid fa-rotate-left mr-1"></i> Restaurar
+                            </button>
+                            <button type="button" id="btn-nuevo-campo-config" class="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-medium transition-colors">
+                                <i class="fa-solid fa-plus mr-1"></i> Nuevo
+                            </button>
+                        </div>
+                    </div>
+
+                    <div id="list-config-campos" class="space-y-2 max-h-[55vh] lg:max-h-[60vh] overflow-y-auto pr-1">
+                        <!-- Campos renderizados dinámicamente -->
+                    </div>
+                    <p class="text-[11px] text-slate-400">Marca la casilla para mostrar/ocultar un campo a los usuarios. Arrastra o usa las flechas para cambiar el orden en el desplegable.</p>
+                </div>
+
+                <!-- Columna derecha: Editor + Vista previa -->
+                <div class="lg:col-span-7 bg-slate-50 rounded-xl border border-slate-200 p-4 flex flex-col gap-4 min-w-0">
+                    <div class="flex items-center justify-between gap-2">
+                        <h4 class="font-bold text-sm text-slate-800" id="title-form-campo-config">Nuevo Campo</h4>
+                        <span id="preview-campo-config-dims" class="text-[11px] font-mono text-slate-500 bg-white px-2 py-0.5 rounded border border-slate-200">600 × 400 px</span>
+                    </div>
+
+                    <!-- Vista previa en vivo -->
+                    <div class="w-full rounded-xl border border-slate-200 bg-slate-200/70 p-2.5 flex items-center justify-center min-h-[190px] overflow-hidden">
+                        <canvas id="preview-campo-config-canvas"></canvas>
+                    </div>
+
+                    <input type="hidden" id="input-campo-id" value="">
+
+                    <div class="grid grid-cols-1 sm:grid-cols-12 gap-3">
+                        <div class="sm:col-span-7">
+                            <label for="input-campo-nombre" class="block text-[11px] font-semibold text-slate-600 uppercase tracking-wide mb-1">Nombre visible</label>
+                            <input type="text" id="input-campo-nombre" maxlength="48" placeholder="Ej. Rondo 15x15" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                        </div>
+                        <div class="sm:col-span-5">
+                            <label for="input-campo-base" class="block text-[11px] font-semibold text-slate-600 uppercase tracking-wide mb-1">Diseño base</label>
+                            <select id="input-campo-base" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                                <option value="completo">Completo F11</option>
+                                <option value="completo-f7">Completo F7</option>
+                                <option value="medio">Medio campo</option>
+                                <option value="area">Área</option>
+                                <option value="rectangulo">Rectángulo / Cuadrado</option>
+                                <option value="cuadricula">Cuadrícula / Zonas</option>
+                                <option value="vacio">Libre (sin líneas)</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-3 gap-3">
+                        <div>
+                            <label for="input-campo-ancho" class="block text-[11px] font-semibold text-slate-600 uppercase tracking-wide mb-1">Ancho (px)</label>
+                            <input type="number" id="input-campo-ancho" min="240" max="1200" step="10" value="600" class="w-full px-2.5 py-2 border border-slate-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                        </div>
+                        <div>
+                            <label for="input-campo-alto" class="block text-[11px] font-semibold text-slate-600 uppercase tracking-wide mb-1">Alto (px)</label>
+                            <input type="number" id="input-campo-alto" min="200" max="900" step="10" value="400" class="w-full px-2.5 py-2 border border-slate-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                        </div>
+                        <div>
+                            <label for="input-campo-margen" class="block text-[11px] font-semibold text-slate-600 uppercase tracking-wide mb-1">Margen (px)</label>
+                            <input type="number" id="input-campo-margen" min="0" max="80" step="2" value="20" class="w-full px-2.5 py-2 border border-slate-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 items-end">
+                        <div>
+                            <label for="input-campo-color-fondo" class="block text-[11px] font-semibold text-slate-600 uppercase tracking-wide mb-1">Color césped</label>
+                            <div class="flex items-center gap-2 bg-white border border-slate-300 rounded-lg px-2 py-1.5">
+                                <input type="color" id="input-campo-color-fondo" value="#10b981" class="w-7 h-6 rounded border-0 cursor-pointer bg-transparent p-0">
+                                <span id="lbl-campo-color-fondo" class="text-[11px] font-mono text-slate-600">#10b981</span>
+                            </div>
+                        </div>
+                        <div>
+                            <label for="input-campo-color-lineas" class="block text-[11px] font-semibold text-slate-600 uppercase tracking-wide mb-1">Color líneas</label>
+                            <div class="flex items-center gap-2 bg-white border border-slate-300 rounded-lg px-2 py-1.5">
+                                <input type="color" id="input-campo-color-lineas" value="#ffffff" class="w-7 h-6 rounded border-0 cursor-pointer bg-transparent p-0">
+                                <span id="lbl-campo-color-lineas" class="text-[11px] font-mono text-slate-600">#ffffff</span>
+                            </div>
+                        </div>
+                        <div>
+                            <label for="input-campo-opacidad" class="block text-[11px] font-semibold text-slate-600 uppercase tracking-wide mb-1">Opacidad (<span id="lbl-campo-opacidad">60%</span>)</label>
+                            <input type="range" id="input-campo-opacidad" min="0.15" max="1" step="0.05" value="0.6" class="w-full accent-emerald-600 cursor-pointer">
+                        </div>
+                        <div>
+                            <label for="input-campo-grosor" class="block text-[11px] font-semibold text-slate-600 uppercase tracking-wide mb-1">Grosor</label>
+                            <input type="number" id="input-campo-grosor" min="1" max="6" step="0.5" value="2" class="w-full px-2.5 py-2 border border-slate-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                        </div>
+                    </div>
+
+                    <!-- Cuadrícula -->
+                    <div id="wrap-campo-cuadricula" class="grid grid-cols-2 gap-3 hidden">
+                        <div>
+                            <label for="input-campo-filas" class="block text-[11px] font-semibold text-slate-600 uppercase tracking-wide mb-1">Filas (zonas horizontales)</label>
+                            <input type="number" id="input-campo-filas" min="1" max="10" step="1" value="2" class="w-full px-2.5 py-2 border border-slate-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                        </div>
+                        <div>
+                            <label for="input-campo-columnas" class="block text-[11px] font-semibold text-slate-600 uppercase tracking-wide mb-1">Columnas (zonas verticales)</label>
+                            <input type="number" id="input-campo-columnas" min="1" max="10" step="1" value="2" class="w-full px-2.5 py-2 border border-slate-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                        </div>
+                    </div>
+
+                    <!-- Opciones visuales del diseño -->
+                    <div class="flex flex-wrap gap-x-4 gap-y-2 pt-1 border-t border-slate-200">
+                        <label class="inline-flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">
+                            <input type="checkbox" id="input-campo-visible" checked class="w-4 h-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500">
+                            Visible para usuarios
+                        </label>
+                        <label class="inline-flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">
+                            <input type="checkbox" id="input-campo-franjas" class="w-4 h-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500">
+                            Franjas de césped
+                        </label>
+                        <label id="wrap-opt-linea-media" class="inline-flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">
+                            <input type="checkbox" id="input-campo-linea-media" checked class="w-4 h-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500">
+                            Línea media
+                        </label>
+                        <label id="wrap-opt-circulo" class="inline-flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">
+                            <input type="checkbox" id="input-campo-circulo" checked class="w-4 h-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500">
+                            Círculo central
+                        </label>
+                        <label id="wrap-opt-areas" class="inline-flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">
+                            <input type="checkbox" id="input-campo-areas" checked class="w-4 h-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500">
+                            Áreas
+                        </label>
+                        <label id="wrap-opt-porterias" class="inline-flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">
+                            <input type="checkbox" id="input-campo-porterias" checked class="w-4 h-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500">
+                            Porterías
+                        </label>
+                        <label id="wrap-opt-corners" class="inline-flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">
+                            <input type="checkbox" id="input-campo-corners" checked class="w-4 h-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500">
+                            Córners
+                        </label>
+                    </div>
+
+                    <div class="flex gap-2 pt-2">
+                        <button type="button" id="btn-cancel-campo-config" class="px-4 py-2 bg-slate-200 hover:bg-slate-300 text-slate-700 rounded-lg text-sm font-medium transition-colors hidden">Cancelar</button>
+                        <button type="button" id="btn-save-campo-config" class="flex-1 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-sm font-medium transition-colors shadow-sm">
+                            <i class="fa-solid fa-check mr-1.5"></i> Guardar Campo
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="px-5 sm:px-6 py-3.5 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-slate-50/70">
+                <p class="text-xs text-slate-500">Los campos ocultos siguen viéndose correctamente en los ejercicios antiguos que ya los usaban.</p>
+                <button type="button" id="btn-done-modal-config-campos" class="px-4 py-2 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 rounded-lg text-sm font-medium transition-colors cursor-pointer">Hecho</button>
             </div>
         </div>
     </div>

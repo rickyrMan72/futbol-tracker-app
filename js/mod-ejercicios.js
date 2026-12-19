@@ -2,6 +2,7 @@ import { auth } from './firebase-config.js';
 import { ejerciciosApi } from './api/ejercicios.api.js';
 import { mostrarNotificacion, bindModal, confirmarAccion } from './ui.js';
 import { initCanvas, getCanvas, drawField, resizeCanvas, saveState, clearUndoStack, updateStepUI } from './components/pizarra.js';
+import { poblarSelectCampos } from './components/campos-pizarra.js';
 import { exportarEjercicioVideo } from './components/video-ejercicio.js';
 import { equipoIdActivo } from './mod-jugadores.js';
 import { todosLosEquipos } from './mod-equipos.js';
@@ -109,6 +110,7 @@ function cargarEjercicios() {
 
 export function initEjercicios() {
     cargarEjercicios();
+    poblarSelectCampos(document.getElementById('pizarra-fondo'));
 
     const btnViewCards = document.getElementById('btn-ejercicios-view-cards');
     const btnViewList = document.getElementById('btn-ejercicios-view-list');
@@ -151,6 +153,14 @@ export function initEjercicios() {
         cargarEjercicios();
     });
 
+    document.addEventListener('camposConfigActualizados', () => {
+        const selFondo = document.getElementById('pizarra-fondo');
+        if (!selFondo) return;
+        const modal = document.getElementById('modal-ejercicio');
+        const enEdicion = modal && !modal.classList.contains('hidden');
+        poblarSelectCampos(selFondo, selFondo.value || null, { incluirOcultoActual: enEdicion });
+    });
+
     const updateDuracion = () => {
         const tr = parseFloat(document.getElementById('input-tiempo-rep').value) || 0;
         const rep = parseFloat(document.getElementById('input-reps').value) || 0;
@@ -173,6 +183,7 @@ export function initEjercicios() {
 
     const closeModEj = bindModal('modal-ejercicio', 'btn-open-modal', 'btn-close-modal', 'btn-cancel-modal', () => {
         resetEstadoModalEjercicio();
+        poblarSelectCampos(document.getElementById('pizarra-fondo'), null, { incluirOcultoActual: false });
         document.querySelector('#modal-ejercicio h3').innerText = "Nuevo Ejercicio";
         
         setTimeout(() => {
@@ -306,7 +317,7 @@ export function initEjercicios() {
             document.getElementById('input-jugadores').value = ej.jugadores || '';
             document.getElementById('input-material').value = ej.material || '';
             document.getElementById('input-descripcion').value = ej.descripcion || '';
-            document.getElementById('pizarra-fondo').value = ej.pizarraFondo || 'completo';
+            poblarSelectCampos(document.getElementById('pizarra-fondo'), ej.pizarraFondo || 'completo', { incluirOcultoActual: true });
 
             if (duplicar) {
                 delete form.dataset.editId;

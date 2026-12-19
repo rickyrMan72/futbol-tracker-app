@@ -1,6 +1,7 @@
 // component for handling tactical board (pizarra) logic
 import { confirmarAccion, mostrarNotificacion } from '../ui.js';
 import { todosLosJugadores, equipoIdActivo } from '../mod-jugadores.js';
+import { getFieldDims, getFieldBackgroundColor, drawConfiguredFieldOnCanvas } from './campos-pizarra.js';
 let canvas = null;
 let fieldLinesGroup = null;
 export let currentStep = 1;
@@ -108,136 +109,10 @@ export function getCanvas() {
     return canvas;
 }
 
+export { getFieldDims, getFieldBackgroundColor };
+
 export function drawFieldOnCanvas(targetCanvas, type) {
-    if (!targetCanvas) return null;
-    targetCanvas.getObjects().forEach(o => {
-        if (o.isFieldLine || (o.type === 'group' && o.getObjects().length >= 5 && !o.isPlayer && !o.isBall && !o.isCone && !o.isPica && !o.isMiniPorteria && !o.isPorteria && !o.isZonaRect)) {
-            targetCanvas.remove(o);
-        }
-    });
-
-    const elements = [];
-    const strokeColor = 'rgba(255,255,255,0.6)';
-    const sw = 2; // strokeWidth
-    const greenFill = '#10b981'; 
-    
-    const rectTransp = (l, t, w, h) => new fabric.Rect({ left: l, top: t, width: w, height: h, fill: 'transparent', stroke: strokeColor, strokeWidth: sw });
-    const rectFill = (l, t, w, h) => new fabric.Rect({ left: l, top: t, width: w, height: h, fill: greenFill, stroke: strokeColor, strokeWidth: sw });
-    const line = (x1, y1, x2, y2) => new fabric.Line([x1, y1, x2, y2], { stroke: strokeColor, strokeWidth: sw });
-    const circleTransp = (l, t, r) => new fabric.Circle({ left: l, top: t, radius: r, fill: 'transparent', stroke: strokeColor, strokeWidth: sw, originX: 'center', originY: 'center' });
-    const arc = (l, t, r, startA, endA) => new fabric.Circle({ left: l, top: t, radius: r, fill: 'transparent', stroke: strokeColor, strokeWidth: sw, originX: 'center', originY: 'center', startAngle: startA, endAngle: endA });
-    const dot = (l, t) => new fabric.Circle({ left: l, top: t, radius: 2.5, fill: strokeColor, originX: 'center', originY: 'center' });
-
-    if (type === 'completo') {
-        const w = 560, h = 360, l0 = 20, t0 = 20;
-        elements.push(rectTransp(l0, t0, w, h));
-        elements.push(line(l0+w/2, t0, l0+w/2, t0+h));
-        elements.push(circleTransp(l0+w/2, t0+h/2, 60));
-        elements.push(dot(l0+w/2, t0+h/2));
-
-        // Corner arcs
-        elements.push(arc(l0, t0, 10, 0, Math.PI/2));
-        elements.push(arc(l0+w, t0, 10, Math.PI/2, Math.PI));
-        elements.push(arc(l0, t0+h, 10, Math.PI*1.5, Math.PI*2));
-        elements.push(arc(l0+w, t0+h, 10, Math.PI, Math.PI*1.5));
-
-        // Left side
-        elements.push(circleTransp(l0+65, t0+h/2, 50));  // D arc
-        elements.push(rectFill(l0, t0+(h/2)-90, 85, 180)); // Penalty box
-        elements.push(rectTransp(l0, t0+(h/2)-35, 30, 70)); // Goal area
-        elements.push(dot(l0+65, t0+h/2)); // Penalty mark
-        elements.push(rectTransp(l0-15, t0+(h/2)-25, 15, 50)); // Goal
-
-        // Right side
-        elements.push(circleTransp(l0+w-65, t0+h/2, 50));
-        elements.push(rectFill(l0+w-85, t0+(h/2)-90, 85, 180)); 
-        elements.push(rectTransp(l0+w-30, t0+(h/2)-35, 30, 70)); 
-        elements.push(dot(l0+w-65, t0+h/2)); 
-        elements.push(rectTransp(l0+w, t0+(h/2)-25, 15, 50));
-        
-    } else if (type === 'completo-f7') {
-        const svgPathString = "M101.23 125.73L101.23 474.3Z M101.23 474.3L698.78 474.3 M698.78 474.3L698.78 125.73Z M698.78 125.73L101.23 125.73 M400.01 125.73L400.01 474.3Z M220.74 125.73L220.74 474.3Z M579.27 125.73L579.27 474.3Z M459.76 300.01L459.56 304.88 L458.97 309.72 L457.98 314.5 L456.61 319.17 L454.86 323.72 L452.74 328.11 L450.28 332.32 L447.48 336.31 L444.36 340.06 L440.95 343.54 L437.26 346.73 L433.33 349.61 L429.18 352.16 L424.83 354.37 L420.32 356.21 L415.67 357.68 L410.92 358.76 L406.09 359.46 L401.23 359.76 L396.35 359.66 L391.5 359.16 L386.71 358.27 L382.01 356.99 L377.42 355.34 L372.99 353.31 L368.73 350.93 L364.69 348.21 L360.88 345.17 L357.33 341.83 L354.06 338.22 L351.1 334.34 L348.46 330.24 L346.17 325.94 L344.24 321.47 L342.67 316.85 L341.49 312.12 L340.7 307.31 L340.3 302.45 L340.3 297.58Z M340.3 297.58L340.7 292.72 L341.49 287.91 L342.67 283.18 L344.24 278.56 L346.17 274.09 L348.46 269.78 L351.1 265.68 L354.06 261.81 L357.33 258.19 L360.88 254.85 L364.69 251.81 L368.73 249.1 L372.99 246.72 L377.42 244.69 L382.01 243.03 L386.71 241.76 L391.5 240.87 L396.35 240.37 L401.23 240.27 L406.09 240.57 L410.92 241.26 L415.67 242.35 L420.32 243.82 L424.83 245.66 L429.18 247.86 L433.33 250.41 L437.26 253.3 L440.95 256.49 L444.36 259.97 L447.48 263.72 L450.28 267.71 L452.74 271.91 L454.86 276.3 L456.61 280.85 L457.98 285.53 L458.97 290.3 L459.56 295.14 L459.76 300.01 M190.87 179.51L190.87 420.52Z M131.11 239.26L131.11 360.76Z M101.73 269.64L101.59 269.99 L101.23 270.14 L100.88 269.99 L100.74 269.64 L100.88 269.29 L101.23 269.14 L101.59 269.29 L101.73 269.64 M101.73 330.39L101.59 330.74 L101.23 330.89 L100.88 330.74 L100.74 330.39 L100.88 330.04 L101.23 329.89 L101.59 330.04 L101.73 330.39 M101.23 239.26L131.11 239.26 M101.23 360.76L131.11 360.76 M101.23 179.51L190.87 179.51 M101.23 420.52L190.87 420.52 M698.78 239.26L668.9 239.26 M668.9 239.26L668.9 360.76Z M698.78 360.76L668.9 360.76 M698.78 420.52L609.15 420.52 M609.15 179.51L609.15 420.52Z M698.78 179.51L609.15 179.51 M699.28 269.64L699.13 269.99 L698.78 270.14 L698.43 269.99 L698.28 269.64 L698.43 269.29 L698.78 269.14 L699.13 269.29 L699.28 269.64 M699.28 330.39L699.13 330.74 L698.78 330.89 L698.43 330.74 L698.28 330.39 L698.43 330.04 L698.78 329.89 L699.13 330.04 L699.28 330.39 M220.74 125.73 L220.74 474.3 M579.27 125.73 L579.27 474.3";
-        const f7Path = new fabric.Path(svgPathString, {
-            fill: 'transparent',
-            stroke: strokeColor,
-            strokeWidth: sw,
-            originX: 'center', originY: 'center',
-            left: 400, top: 300
-        });
-        
-        // Also add the arcs since string combining A commands might be tricky
-        elements.push(f7Path);
-        elements.push(arc(190.87, 299.8, 59.75, Math.PI/2, Math.PI*1.5));
-        elements.push(arc(609.15, 299.8, 59.75, Math.PI*1.5, Math.PI/2));
-        elements.push(arc(101.23, 131.7, 5.975, Math.PI, Math.PI*1.5));
-        elements.push(arc(101.23, 468.3, 5.975, Math.PI/2, Math.PI));
-        elements.push(arc(698.78, 131.7, 5.975, Math.PI*1.5, Math.PI*2));
-        elements.push(arc(698.78, 468.3, 5.975, 0, Math.PI/2));
-        
-    } else if (type === 'medio') {
-        const w = 460, h = 330, l0 = 20, t0 = 20;
-        // Outline field
-        elements.push(rectTransp(l0, t0, w, h));
-        // Center circle (full circle visible)
-        elements.push(circleTransp(l0+w/2, t0+h, 70)); 
-        elements.push(dot(l0+w/2, t0+h));
-        
-        // Corners arcs at the top
-        elements.push(arc(l0, t0, 10, 0, Math.PI/2));
-        elements.push(arc(l0+w, t0, 10, Math.PI/2, Math.PI));
-
-        // Top Area
-        elements.push(circleTransp(l0+w/2, t0+80, 60)); // D arc
-        elements.push(rectFill(l0+(w/2)-110, t0, 220, 100)); // Penalty box
-        elements.push(rectTransp(l0+(w/2)-110, t0, 220, 100)); // Penalty box boundary
-        elements.push(rectTransp(l0+(w/2)-45, t0, 90, 40)); // Goal area
-        elements.push(dot(l0+w/2, t0+80)); // Penalty mark
-        
-        // Goal
-        elements.push(rectTransp(l0+(w/2)-30, t0-15, 60, 15));
-        
-    } else if (type === 'area') {
-        const w = 560, h = 260, l0 = 20, t0 = 20;
-        // Outline field - only sides and top
-        elements.push(line(l0, t0, l0+w, t0)); // top sideline
-        elements.push(line(l0, t0, l0, t0+h)); // left sideline
-        elements.push(line(l0+w, t0, l0+w, t0+h)); // right sideline
-        
-        // Area bounds
-        const pw = 300, ph = 120, gw = 100, gh = 40;
-        elements.push(circleTransp(l0+w/2, t0+90, 70)); // D arc
-        elements.push(rectFill(l0+(w/2)-(pw/2), t0, pw, ph)); // Penalty box backgr
-        elements.push(rectTransp(l0+(w/2)-(pw/2), t0, pw, ph)); // Penalty box lines
-        elements.push(rectTransp(l0+(w/2)-(gw/2), t0, gw, gh)); // Goal area
-        elements.push(dot(l0+w/2, t0+90)); // Penalty mark
-        
-        // Goal
-        elements.push(rectTransp(l0+(w/2)-35, t0-15, 70, 15));
-        
-    } else if (type === 'cuadrado') {
-        const w = 360, h = 360, l0 = 20, t0 = 20;
-        elements.push(rectTransp(l0, t0, w, h));
-    } else if (type === 'cuadricula2') {
-        const w = 360, h = 360, l0 = 20, t0 = 20;
-        elements.push(rectTransp(l0, t0, w, h));
-        elements.push(line(l0+w/2, t0, l0+w/2, t0+h));
-        elements.push(line(l0, t0+h/2, l0+w, t0+h/2));
-    } else if (type === 'cuadricula3') {
-        const w = 405, h = 405, l0 = 20, t0 = 20;
-        elements.push(rectTransp(l0, t0, w, h));
-        elements.push(line(l0+w/3, t0, l0+w/3, t0+h));
-        elements.push(line(l0+w*2/3, t0, l0+w*2/3, t0+h));
-        elements.push(line(l0, t0+h/3, l0+w, t0+h/3));
-        elements.push(line(l0, t0+h*2/3, l0+w, t0+h*2/3));
-    }
-
-    const group = new fabric.Group(elements, {
-        selectable: false, evented: false, excludeFromExport: true,
-        isFieldLine: true
-    });
-    targetCanvas.add(group);
-    targetCanvas.sendToBack(group);
-    return group;
+    return drawConfiguredFieldOnCanvas(targetCanvas, type);
 }
 
 export function drawField(type) {
@@ -276,8 +151,8 @@ export function getPosForStep(obj, step) {
 
 export function resizeCanvas() {
     if (!canvas) return;
-    const type = document.getElementById('pizarra-fondo').value || 'completo';
-    const dims = canvasDims[type];
+    const type = document.getElementById('pizarra-fondo')?.value || 'completo';
+    const dims = getFieldDims(type);
     
     const wrapper = document.getElementById('pizarra-container-wrapper');
     if(!wrapper) return;
@@ -329,7 +204,7 @@ export function initCanvas() {
     }
     
     canvas = new fabric.Canvas('pizarra-canvas', {
-        backgroundColor: '#10b981',
+        backgroundColor: getFieldBackgroundColor(type),
         selection: false, // Deshabilita la selección drag box para no interferir con las flechas
         fireRightClick: true, // Habilitar click derecho
         stopContextMenu: true // Evitar menu contextual de navegador
@@ -353,6 +228,15 @@ function setupCanvasEvents() {
         const ntype = e.target.value;
         drawField(ntype);
         resizeCanvas();
+    });
+
+    document.addEventListener('camposConfigActualizados', () => {
+        const modal = document.getElementById('modal-ejercicio');
+        if (canvas && modal && !modal.classList.contains('hidden')) {
+            const type = document.getElementById('pizarra-fondo')?.value || 'completo';
+            drawField(type);
+            resizeCanvas();
+        }
     });
 
     const PLAYER_SIZE_PRESETS = [
