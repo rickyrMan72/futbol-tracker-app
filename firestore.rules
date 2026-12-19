@@ -6,7 +6,9 @@ service cloud.firestore {
     function isValidId(id) { return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$'); }
     
     function isAdmin() {
-      return request.auth != null && request.auth.token.email == 'aquinogaona@gmail.com';
+      return request.auth != null
+        && request.auth.token.email == 'aquinogaona@gmail.com'
+        && request.auth.token.email_verified == true;
     }
 
     // Role Based checks
@@ -166,6 +168,38 @@ service cloud.firestore {
       allow create: if isSignedIn() && isTeamAdmin(request.resource.data.equipoId);
       allow update: if false; 
       allow delete: if isSignedIn();
+    }
+
+    // PRESENCIA DE ENTRENADORES (PII aislado: solo propietario o Superadmin)
+    function isValidPresencia(data, userId) {
+      return data.keys().hasAll(['uid', 'nombre', 'equipoId', 'equipoNombre', 'vista', 'online', 'lastSeen'])
+        && data.keys().hasOnly(['uid', 'nombre', 'email', 'equipoId', 'equipoNombre', 'vista', 'online', 'lastSeen'])
+        && data.uid is string && data.uid == userId && data.uid == request.auth.uid
+        && data.nombre is string && data.nombre.size() <= 100
+        && (!('email' in data) || (data.email is string && data.email.size() <= 160))
+        && data.equipoId is string && data.equipoId.size() <= 128
+        && data.equipoNombre is string && data.equipoNombre.size() <= 100
+        && data.vista is string && data.vista.size() <= 60
+        && data.online is bool
+        && data.lastSeen == request.time;
+    }
+
+    match /presencia/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (isAdmin() || request.auth.uid == userId);
+      allow list: if isSignedIn() && (isAdmin() || resource.data.uid == request.auth.uid);
+      allow create: if isSignedIn()
+                    && request.auth.token.email_verified == true
+                    && isValidId(userId)
+                    && userId == request.auth.uid
+                    && isValidPresencia(request.resource.data, userId);
+      allow update: if isSignedIn()
+                    && request.auth.token.email_verified == true
+                    && isValidId(userId)
+                    && userId == request.auth.uid
+                    && isValidPresencia(request.resource.data, userId)
+                    && request.resource.data.uid == resource.data.uid
+                    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['nombre', 'email', 'equipoId', 'equipoNombre', 'vista', 'online', 'lastSeen']);
+      allow delete: if isSignedIn() && isValidId(userId) && (isAdmin() || request.auth.uid == userId);
     }
   }
 }

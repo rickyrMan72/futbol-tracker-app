@@ -243,12 +243,8 @@ export function initEquipos() {
         actualizarSelectEquipos();
     });
 
-    document.getElementById('superadmin-equipos-list')?.addEventListener('click', (e) => {
-        const btnInspect = e.target.closest('.btn-superadmin-inspect');
-        if (!btnInspect) return;
-        const eqId = btnInspect.getAttribute('data-id');
+    const inspeccionarEquipoSuperadmin = (eqId) => {
         if (!eqId) return;
-
         const eq = todosLosEquipos.find(item => item.id === eqId);
         if (!eq) return;
 
@@ -261,6 +257,16 @@ export function initEquipos() {
         if (navDash) navDash.click();
 
         mostrarNotificacion(esAjeno ? `Viendo «${eq.nombre}» en modo solo lectura` : `Equipo activo: ${eq.nombre}`);
+    };
+
+    document.getElementById('superadmin-equipos-list')?.addEventListener('click', (e) => {
+        const btnInspect = e.target.closest('.btn-superadmin-inspect');
+        if (!btnInspect) return;
+        inspeccionarEquipoSuperadmin(btnInspect.getAttribute('data-id'));
+    });
+
+    document.addEventListener('superadminInspectEquipo', (e) => {
+        inspeccionarEquipoSuperadmin(e.detail?.equipoId);
     });
 }
 
