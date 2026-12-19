@@ -1,5 +1,5 @@
 // component for handling tactical board (pizarra) logic
-import { confirmarAccion } from '../ui.js';
+import { confirmarAccion, mostrarNotificacion } from '../ui.js';
 import { todosLosJugadores, equipoIdActivo } from '../mod-jugadores.js';
 let canvas = null;
 let fieldLinesGroup = null;
@@ -58,7 +58,7 @@ export function saveState() {
     });
     
     const state = JSON.stringify(canvas.toJSON([
-        'id', 'isPlayer', 'isBall', 'isCone', 'isPortero', 'isPica', 'isMiniPorteria', 'isPorteria', 'isZonaRect', 'rectTrama', 'strokeUniform', 'playerDorsal', 'playerNombre', 'playerColor', 'keyframes', 'isFieldLine', 
+        'id', 'isPlayer', 'isBall', 'isCone', 'isPortero', 'isPica', 'isMiniPorteria', 'isPorteria', 'isZonaRect', 'rectTrama', 'strokeUniform', 'playerDorsal', 'playerNombre', 'playerColor', 'playerScale', 'keyframes', 'isFieldLine', 
         'hasControls', 'hasBorders', 'lockScalingX', 'lockScalingY', 'lockRotation'
     ]));
     
@@ -355,10 +355,38 @@ function setupCanvasEvents() {
         resizeCanvas();
     });
 
-    const createPlayerGroup = ({ color, isPortero = false, dorsal = '', nombre = '', left, top, angle = 0 }) => {
+    const PLAYER_SIZE_PRESETS = [
+        { key: 'S', scale: 0.75 },
+        { key: 'M', scale: 1 },
+        { key: 'L', scale: 1.25 },
+        { key: 'XL', scale: 1.55 }
+    ];
+
+    const normalizePlayerScale = (raw) => {
+        const n = Number(raw);
+        if (!Number.isFinite(n) || n <= 0) return 1;
+        return Math.max(0.5, Math.min(2.5, Number(n.toFixed(2))));
+    };
+
+    const getPlayerSizeLabel = (scale) => {
+        const val = normalizePlayerScale(scale);
+        let best = PLAYER_SIZE_PRESETS[1];
+        let minDiff = Infinity;
+        PLAYER_SIZE_PRESETS.forEach(p => {
+            const diff = Math.abs(p.scale - val);
+            if (diff < minDiff) {
+                minDiff = diff;
+                best = p;
+            }
+        });
+        return best.key;
+    };
+
+    const createPlayerGroup = ({ color, isPortero = false, dorsal = '', nombre = '', left, top, angle = 0, scale = 1 }) => {
         const cleanColor = color || '#dc2626';
         const cleanDorsal = String(dorsal ?? '').trim().slice(0, 4);
         const cleanNombre = String(nombre ?? '').trim().slice(0, 22);
+        const cleanScale = normalizePlayerScale(scale);
         const isLightBg = ['#f8fafc', '#ffffff', '#eab308', '#facc15'].includes(cleanColor.toLowerCase());
         const innerFill = isLightBg ? '#0f172a' : '#ffffff';
 
@@ -434,6 +462,8 @@ function setupCanvasEvents() {
             left,
             top,
             angle,
+            scaleX: cleanScale,
+            scaleY: cleanScale,
             originX: 'center',
             originY: 'center',
             hasControls: false,
@@ -446,14 +476,47 @@ function setupCanvasEvents() {
             isPortero: Boolean(isPortero),
             playerDorsal: cleanDorsal,
             playerNombre: cleanNombre,
-            playerColor: cleanColor
+            playerColor: cleanColor,
+            playerScale: cleanScale
         });
     };
 
-    const updatePlayerGroup = (target, { color, dorsal, nombre }) => {
+    const applyScaleToPlayer = (target, nextScaleRaw) => {
+        if (!target || !target.isPlayer) return;
+        const oldScaleY = Number(target.scaleY) || Number(target.playerScale) || 1;
+        const nextScale = normalizePlayerScale(nextScaleRaw);
+        const circleObj = target.getObjects ? target.getObjects()[0] : null;
+        const localOffsetY = Number(circleObj?.top) || 0;
+        const localDeltaY = localOffsetY * (oldScaleY - nextScale);
+        const angleRad = ((target.angle || 0) * Math.PI) / 180;
+        const dx = -localDeltaY * Math.sin(angleRad);
+        const dy = localDeltaY * Math.cos(angleRad);
+
+        target.set({
+            left: (target.left || 0) + dx,
+            top: (target.top || 0) + dy,
+            scaleX: nextScale,
+            scaleY: nextScale,
+            playerScale: nextScale
+        });
+
+        if (target.keyframes) {
+            for (const s in target.keyframes) {
+                const kf = target.keyframes[s];
+                if (kf) {
+                    target.keyframes[s] = { x: kf.x + dx, y: kf.y + dy };
+                }
+            }
+        }
+        target.setCoords();
+    };
+
+    const updatePlayerGroup = (target, { color, dorsal, nombre, scale }) => {
         if (!canvas || !target || !target.isPlayer) return null;
         const oldCircle = target.getObjects ? target.getObjects()[0] : null;
+        const oldScaleY = Number(target.scaleY) || Number(target.playerScale) || 1;
         const nextColor = color || target.playerColor || oldCircle?.fill || getColor();
+        const nextScale = normalizePlayerScale(scale !== undefined ? scale : (target.playerScale ?? target.scaleX ?? 1));
         const newGroup = createPlayerGroup({
             color: nextColor,
             isPortero: Boolean(target.isPortero),
@@ -461,12 +524,13 @@ function setupCanvasEvents() {
             nombre,
             left: target.left,
             top: target.top,
-            angle: target.angle || 0
+            angle: target.angle || 0,
+            scale: nextScale
         });
 
         const newCircle = newGroup.getObjects()[0];
-        const oldOffsetY = Number(oldCircle?.top) || 0;
-        const newOffsetY = Number(newCircle?.top) || 0;
+        const oldOffsetY = (Number(oldCircle?.top) || 0) * oldScaleY;
+        const newOffsetY = (Number(newCircle?.top) || 0) * nextScale;
         const localDeltaY = oldOffsetY - newOffsetY;
         const angleRad = ((target.angle || 0) * Math.PI) / 180;
         const dx = -localDeltaY * Math.sin(angleRad);
@@ -596,7 +660,8 @@ function setupCanvasEvents() {
                 dorsal: extra.dorsal || '',
                 nombre: extra.nombre || '',
                 left: centerX,
-                top: centerY
+                top: centerY,
+                scale: extra.scale !== undefined ? extra.scale : playerDefaultScale
             });
         }
         
@@ -680,10 +745,13 @@ function setupCanvasEvents() {
     const btnAddCustomPortero = document.getElementById('tool-portero-add-custom');
     const btnClearPlayerFields = document.getElementById('tool-player-clear-fields');
     const btnApplyPlayerEdit = document.getElementById('tool-player-apply-edit');
+    const btnApplySizeAll = document.getElementById('tool-player-apply-size-all');
     const btnEditPlayerToolbar = document.getElementById('tool-edit-player');
 
     let editingPlayerTarget = null;
     let playerFormColor = getColor();
+    let playerDefaultScale = 1;
+    let playerFormScale = 1;
     let lastOpenedPlayerMenuAt = 0;
 
     const updatePlayerFormColorUI = (col) => {
@@ -693,6 +761,21 @@ function setupCanvasEvents() {
             btn.classList.toggle('ring-2', isSelected);
             btn.classList.toggle('ring-emerald-500', isSelected);
             btn.classList.toggle('ring-offset-1', isSelected);
+        });
+    };
+
+    const updatePlayerFormSizeUI = (scaleVal) => {
+        playerFormScale = normalizePlayerScale(scaleVal);
+        const activeKey = getPlayerSizeLabel(playerFormScale);
+        document.querySelectorAll('.tool-player-size-opt').forEach(btn => {
+            const btnScale = normalizePlayerScale(btn.getAttribute('data-player-size'));
+            const isSelected = getPlayerSizeLabel(btnScale) === activeKey;
+            btn.classList.toggle('border-emerald-500', isSelected);
+            btn.classList.toggle('bg-emerald-50', isSelected);
+            btn.classList.toggle('text-emerald-700', isSelected);
+            btn.classList.toggle('border-slate-200', !isSelected);
+            btn.classList.toggle('bg-slate-50', !isSelected);
+            btn.classList.toggle('text-slate-700', !isSelected);
         });
     };
 
@@ -758,11 +841,15 @@ function setupCanvasEvents() {
         const nombreInit = target ? (target.playerNombre || '') : '';
         const circleObj = target && target.getObjects ? target.getObjects()[0] : null;
         const colorInit = target ? (target.playerColor || circleObj?.fill || getColor()) : getColor();
+        const scaleInit = target
+            ? normalizePlayerScale(target.playerScale ?? target.scaleX ?? 1)
+            : playerDefaultScale;
 
         populatePlayerSquadSelect(dorsalInit, nombreInit);
         if (playerDorsalInput) playerDorsalInput.value = dorsalInit;
         if (playerNombreInput) playerNombreInput.value = nombreInit;
         updatePlayerFormColorUI(colorInit);
+        updatePlayerFormSizeUI(scaleInit);
 
         if (target) {
             if (playerMenuTitle) playerMenuTitle.textContent = target.isPortero ? 'Editar Portero' : 'Editar Jugador';
@@ -847,10 +934,40 @@ function setupCanvasEvents() {
         });
     });
 
+    document.querySelectorAll('.tool-player-size-opt').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const chosenScale = normalizePlayerScale(btn.getAttribute('data-player-size'));
+            updatePlayerFormSizeUI(chosenScale);
+            if (!editingPlayerTarget) {
+                playerDefaultScale = chosenScale;
+            }
+        });
+    });
+
+    if (btnApplySizeAll) {
+        btnApplySizeAll.addEventListener('click', () => {
+            playerDefaultScale = playerFormScale;
+            const label = getPlayerSizeLabel(playerFormScale);
+            if (!canvas) {
+                mostrarNotificacion(`Tamaño predeterminado: ${label}`);
+                return;
+            }
+            const players = canvas.getObjects().filter(o => o.isPlayer);
+            if (players.length === 0) {
+                mostrarNotificacion(`Tamaño predeterminado: ${label} (sin fichas en la pizarra)`);
+                return;
+            }
+            players.forEach(p => applyScaleToPlayer(p, playerFormScale));
+            canvas.renderAll();
+            saveState();
+            mostrarNotificacion(`Tamaño ${label} aplicado a ${players.length} ${players.length === 1 ? 'ficha' : 'fichas'}`);
+        });
+    }
+
     const submitAddCustomPlayer = (roleType) => {
         const dorsal = playerDorsalInput ? playerDorsalInput.value : '';
         const nombre = playerNombreInput ? playerNombreInput.value : '';
-        addEntity(playerFormColor || getColor(), roleType, false, { dorsal, nombre });
+        addEntity(playerFormColor || getColor(), roleType, false, { dorsal, nombre, scale: playerFormScale });
         closePlayerMenu();
     };
 
@@ -861,7 +978,8 @@ function setupCanvasEvents() {
         updatePlayerGroup(editingPlayerTarget, {
             color: playerFormColor,
             dorsal,
-            nombre
+            nombre,
+            scale: playerFormScale
         });
         closePlayerMenu();
     };
