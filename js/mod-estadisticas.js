@@ -4,7 +4,7 @@ import { todosLosJugadores, equipoIdActivo } from './mod-jugadores.js';
 import { todosLosEquipos } from './mod-equipos.js';
 import { todosLosPartidos } from './mod-partidos.js';
 import { todasLasSesiones } from './mod-sesiones.js';
-import { DEFAULT_ACCIONES } from './mod-directo.js';
+import { DEFAULT_ACCIONES, esTarjetaAmarillaPropia, esTarjetaRojaPropia } from './mod-directo.js';
 
 let estadisticasEventsBound = false;
 let scopeModo = 'jugados'; // 'jugados' | 'todos'
@@ -270,6 +270,7 @@ async function calcularDatosGlobales(equipoId) {
 
         let golesMiosEf = 0;
         let golesRivalEf = 0;
+        const tarjetasPartido = {};
 
         efemerides.forEach(ef => {
             const eTipo = (ef.tipo || ef.accionId || '').toLowerCase();
@@ -306,12 +307,16 @@ async function calcularDatosGlobales(equipoId) {
             else if (eTipo === 'perdida' || accNombre.includes('pérdida') || accNombre.includes('perdida')) resumen.perdidas++;
             else if (eTipo === 'pase-correcto' || accNombre.includes('pase correcto')) resumen.pasesCorrectos++;
             else if (eTipo === 'pase-fallado' || accNombre.includes('pase fallado')) resumen.pasesFallados++;
-            else if (eTipo === 'amarilla' || eTipo === 'tarjeta-amarilla' || accNombre.includes('amarilla')) {
-                if (esRival) resumen.amarillasRival++;
-                else resumen.amarillas++;
-            } else if (eTipo === 'roja' || eTipo === 'tarjeta-roja' || accNombre.includes('roja')) {
-                if (esRival) resumen.rojasRival++;
-                else resumen.rojas++;
+            else if (esTarjetaAmarillaPropia(ef)) {
+                resumen.amarillas++;
+            } else if ((eTipo === 'amarilla' || eTipo === 'tarjeta-amarilla' || accNombre.includes('amarilla')) && esRival) {
+                resumen.amarillasRival++;
+            } else if (esTarjetaRojaPropia(ef)) {
+                if (!ef.jugadorId || !jugadoresMap[ef.jugadorId]) {
+                    resumen.rojas++;
+                }
+            } else if ((eTipo === 'roja' || eTipo === 'tarjeta-roja' || accNombre.includes('roja')) && esRival) {
+                resumen.rojasRival++;
             }
 
             // Sustituciones
@@ -349,9 +354,18 @@ async function calcularDatosGlobales(equipoId) {
                 if (eTipo.startsWith('parada') || accNombre.includes('parada')) jm.paradas++;
                 if (eTipo === 'falta-recibida' || accNombre.includes('falta recibida')) jm.faltasRecibidas++;
                 if (eTipo === 'falta-cometida' || accNombre.includes('falta cometida')) jm.faltasCometidas++;
-                if ((eTipo === 'amarilla' || eTipo === 'tarjeta-amarilla' || accNombre.includes('amarilla')) && !esRival) jm.amarillas++;
-                if ((eTipo === 'roja' || eTipo === 'tarjeta-roja' || accNombre.includes('roja')) && !esRival) {
-                    jm.rojas++;
+                if (esTarjetaAmarillaPropia(ef)) {
+                    jm.amarillas++;
+                    if (!tarjetasPartido[jId]) tarjetasPartido[jId] = { amarillas: 0, rojasExplicitas: 0 };
+                    tarjetasPartido[jId].amarillas++;
+                    if ((tarjetasPartido[jId].amarillas >= 2 || ef.dobleAmarilla) && estadoJugPartido[jId].entrada !== null) {
+                        estadoJugPartido[jId].minutos += Math.max(0, minEv - estadoJugPartido[jId].entrada);
+                        estadoJugPartido[jId].entrada = null;
+                    }
+                }
+                if (esTarjetaRojaPropia(ef)) {
+                    if (!tarjetasPartido[jId]) tarjetasPartido[jId] = { amarillas: 0, rojasExplicitas: 0 };
+                    tarjetasPartido[jId].rojasExplicitas++;
                     if (estadoJugPartido[jId].entrada !== null) {
                         estadoJugPartido[jId].minutos += Math.max(0, minEv - estadoJugPartido[jId].entrada);
                         estadoJugPartido[jId].entrada = null;
@@ -367,6 +381,15 @@ async function calcularDatosGlobales(equipoId) {
                         estadoJugPartido[jId].score -= 1;
                     }
                 }
+            }
+        });
+
+        // Consolidar expulsiones por jugador en el partido (roja directa o doble amarilla, sin duplicar)
+        Object.entries(tarjetasPartido).forEach(([jId, tp]) => {
+            const rojasEfectivas = Math.max(tp.rojasExplicitas, tp.amarillas >= 2 ? 1 : 0);
+            if (rojasEfectivas > 0 && jugadoresMap[jId]) {
+                jugadoresMap[jId].rojas += rojasEfectivas;
+                resumen.rojas += rojasEfectivas;
             }
         });
 

@@ -326,6 +326,40 @@ export function initDirecto() {
 }
 
 
+export function esTarjetaAmarillaPropia(ef) {
+    if (!ef) return false;
+    const t = (ef.tipo || ef.accionId || '').toLowerCase();
+    const n = (ef.nombre || '').toLowerCase();
+    if (ef.rival || ef.ambito === 'rival' || t.includes('rival') || n.includes('rival')) return false;
+    return t === 'amarilla' || t === 'tarjeta-amarilla' || n.includes('amarilla');
+}
+
+export function esTarjetaRojaPropia(ef) {
+    if (!ef) return false;
+    const t = (ef.tipo || ef.accionId || '').toLowerCase();
+    const n = (ef.nombre || '').toLowerCase();
+    if (ef.rival || ef.ambito === 'rival' || t.includes('rival') || n.includes('rival')) return false;
+    return t === 'roja' || t === 'tarjeta-roja' || (n.includes('roja') && !n.includes('amarilla'));
+}
+
+export function obtenerIdsExpulsados(efemerides = []) {
+    const amarillasPorJugador = {};
+    const expulsados = new Set();
+    (efemerides || []).forEach(ef => {
+        const jId = ef.jugadorId;
+        if (!jId) return;
+        if (esTarjetaRojaPropia(ef)) {
+            expulsados.add(jId);
+        } else if (esTarjetaAmarillaPropia(ef)) {
+            amarillasPorJugador[jId] = (amarillasPorJugador[jId] || 0) + 1;
+            if (ef.dobleAmarilla || amarillasPorJugador[jId] >= 2) {
+                expulsados.add(jId);
+            }
+        }
+    });
+    return expulsados;
+}
+
 export function calcularJugadoresEnCampo(partido, efemerides = []) {
     if (!partido) return [];
     const titulares = (partido.titulares || []).filter(Boolean);
@@ -339,30 +373,46 @@ export function calcularJugadoresEnCampo(partido, efemerides = []) {
     // Empezamos con los titulares que estén convocados (o todos los titulares si la convocatoria no tiene filtros)
     let enCampo = titulares.filter(id => convocados.length === 0 || convocados.includes(id));
 
-    // Si hay efemérides de sustitución, aplicarlas en orden cronológico ascendente (las más antiguas primero)
-    const sustituciones = (efemerides || [])
-        .filter(ef => {
-            const t = ef.tipo || ef.accionId;
-            return (t === 'sustitucion' || t === 'sustitucion-lesion' || t === 'cambio');
-        })
-        .sort((a, b) => {
-            const tA = (a.minutoMs !== undefined) ? a.minutoMs : (a.timestamp || 0);
-            const tB = (b.minutoMs !== undefined) ? b.minutoMs : (b.timestamp || 0);
-            return tA - tB;
-        });
+    // Aplicar sustituciones y expulsiones (roja directa o doble amarilla) en orden cronológico ascendente
+    const eventosOrdenados = [...(efemerides || [])].sort((a, b) => {
+        const tA = (a.minutoMs !== undefined) ? a.minutoMs : (a.timestamp || 0);
+        const tB = (b.minutoMs !== undefined) ? b.minutoMs : (b.timestamp || 0);
+        return tA - tB;
+    });
 
-    sustituciones.forEach(sub => {
-        const saleId = sub.jugadorId || sub.jugadorSaleId;
-        const entraId = sub.jugadorEntraId;
-        
-        // Quitar al que sale si está en el campo
-        if (saleId) {
-            enCampo = enCampo.filter(id => id !== saleId);
+    const amarillasPorJugador = {};
+    const expulsados = new Set();
+
+    eventosOrdenados.forEach(ef => {
+        const t = (ef.tipo || ef.accionId || '').toLowerCase();
+        if (t === 'sustitucion' || t === 'sustitucion-lesion' || t === 'cambio') {
+            const saleId = ef.jugadorId || ef.jugadorSaleId;
+            const entraId = ef.jugadorEntraId;
+            
+            // Quitar al que sale si está en el campo
+            if (saleId) {
+                enCampo = enCampo.filter(id => id !== saleId);
+            }
+            // Meter al que entra si está convocado, no está expulsado y no está ya en el campo
+            if (entraId && !expulsados.has(entraId) && (convocados.length === 0 || convocados.includes(entraId))) {
+                if (!enCampo.includes(entraId)) {
+                    enCampo.push(entraId);
+                }
+            }
+            return;
         }
-        // Meter al que entra si está convocado y no está ya en el campo
-        if (entraId && (convocados.length === 0 || convocados.includes(entraId))) {
-            if (!enCampo.includes(entraId)) {
-                enCampo.push(entraId);
+
+        const jId = ef.jugadorId;
+        if (!jId) return;
+
+        if (esTarjetaRojaPropia(ef)) {
+            expulsados.add(jId);
+            enCampo = enCampo.filter(id => id !== jId);
+        } else if (esTarjetaAmarillaPropia(ef)) {
+            amarillasPorJugador[jId] = (amarillasPorJugador[jId] || 0) + 1;
+            if (ef.dobleAmarilla || amarillasPorJugador[jId] >= 2) {
+                expulsados.add(jId);
+                enCampo = enCampo.filter(id => id !== jId);
             }
         }
     });
@@ -811,9 +861,20 @@ function renderJugadoresEnCampo() {
     });
     jugadoresObj.sort(compararJugadoresPorPosicion);
 
+    const amarillasPorJugador = {};
+    (efemeridesList || []).forEach(ef => {
+        if (ef.jugadorId && esTarjetaAmarillaPropia(ef)) {
+            amarillasPorJugador[ef.jugadorId] = (amarillasPorJugador[ef.jugadorId] || 0) + 1;
+        }
+    });
+
     container.innerHTML = jugadoresObj.map(j => {
         const isSelected = j.id === jugadorSeleccionadoId;
         const colorEstado = j.estado === 'Tocado' ? 'bg-amber-500' : (j.estado === 'Lesionado' ? 'bg-red-500' : (j.estado === 'Sancionado' ? 'bg-purple-600' : 'bg-emerald-500'));
+        const numAmarillas = amarillasPorJugador[j.id] || 0;
+        const badgeAmarilla = numAmarillas > 0
+            ? `<span class="inline-flex items-center shrink-0 ml-1" title="${numAmarillas === 1 ? 'Amonestado (la próxima amarilla será roja)' : numAmarillas + ' tarjetas amarillas'}"><span class="w-2.5 h-3.5 sm:w-3 sm:h-4 rounded-[2px] bg-amber-400 border border-amber-500 shadow-xs inline-block"></span></span>`
+            : '';
 
         return `
             <div class="jugador-campo-card relative flex items-center p-1 sm:p-2 rounded-lg sm:rounded-xl border ${isSelected ? 'border-blue-500 bg-blue-50 shadow-md ring-1 ring-blue-500' : 'border-slate-200 bg-white hover:bg-slate-50 cursor-pointer'} transition-all" data-id="${j.id}">
@@ -822,6 +883,7 @@ function renderJugadoresEnCampo() {
                     <div class="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 sm:w-3 sm:h-3 ${colorEstado} border-2 border-white rounded-full"></div>
                 </div>
                 <div class="font-semibold text-slate-800 text-[10px] sm:text-sm truncate flex-1" title="${j.nombre}">${j.nombre}</div>
+                ${badgeAmarilla}
             </div>
         `;
     }).join('');
@@ -1359,6 +1421,30 @@ async function registrarEfemeride(accDef, extraData = {}) {
     const jInfo = todosLosJugadores.find(j => j.id === jugadorSeleccionadoId);
     if (!jInfo) return;
 
+    const esAmarilla = esTarjetaAmarillaPropia({ tipo: accDef.id, nombre: accDef.nombre, ...extraData });
+    const esRojaDirecta = esTarjetaRojaPropia({ tipo: accDef.id, nombre: accDef.nombre, ...extraData });
+    let esDobleAmarilla = false;
+
+    if (esAmarilla) {
+        const previas = (efemeridesList || []).filter(ef => ef.jugadorId === jInfo.id && esTarjetaAmarillaPropia(ef)).length;
+        if (previas >= 1) {
+            const ok = await confirmarAccion(
+                `${jInfo.nombre} ya tiene una tarjeta amarilla. La 2ª amarilla supone TARJETA ROJA y expulsión del campo. ¿Registrar expulsión?`,
+                'Registrar 2ª Amarilla',
+                'text-rose-600'
+            );
+            if (!ok) return;
+            esDobleAmarilla = true;
+        }
+    } else if (esRojaDirecta) {
+        const ok = await confirmarAccion(
+            `¿Registrar tarjeta roja y expulsión de ${jInfo.nombre}? Saldrá del campo.`,
+            'Expulsar',
+            'text-rose-600'
+        );
+        if (!ok) return;
+    }
+
     const msActuales = calcularMsActuales();
     const totalSecs = Math.floor(msActuales / 1000);
     const min = Math.floor(totalSecs / 60);
@@ -1367,7 +1453,7 @@ async function registrarEfemeride(accDef, extraData = {}) {
     
     const e = {
         tipo: accDef.id,
-        nombre: accDef.nombre,
+        nombre: esDobleAmarilla ? '2ª Amarilla (Tarjeta Roja)' : accDef.nombre,
         jugadorId: jInfo.id,
         jugadorNombre: jInfo.nombre,
         jugadorDorsal: jInfo.dorsal,
@@ -1377,15 +1463,22 @@ async function registrarEfemeride(accDef, extraData = {}) {
         minutoMs: msActuales,
         periodo: partidoObj?.cronometro?.periodo || '1ª Parte',
         timestamp: Date.now(),
-        icon: accDef.icon,
-        color: accDef.color,
+        icon: esDobleAmarilla ? 'fa-square' : accDef.icon,
+        color: esDobleAmarilla ? 'text-rose-600' : accDef.color,
         creadoPor: auth.currentUser ? auth.currentUser.uid : 'anon',
+        ...(esDobleAmarilla ? { dobleAmarilla: true, nota: extraData.nota || 'Expulsión por doble tarjeta amarilla' } : {}),
         ...extraData
     };
 
     try {
         await addDoc(collection(db, 'partidos', partidoIdActivo, 'efemerides'), e);
-        mostrarNotificacion(`${accDef.nombre} registrado`);
+        if (esDobleAmarilla) {
+            mostrarNotificacion(`2ª Amarilla (Roja) — ${jInfo.nombre} expulsado`);
+        } else if (esRojaDirecta) {
+            mostrarNotificacion(`Tarjeta Roja — ${jInfo.nombre} expulsado`);
+        } else {
+            mostrarNotificacion(`${accDef.nombre} registrado`);
+        }
     } catch(err) {
         console.error("Error al guardar acción:", err);
         mostrarNotificacion("Error al guardar acción", true);
@@ -1405,8 +1498,9 @@ function abrirModalSustitucion() {
     const convocados = partidoObj?.convocados || [];
     const enCampo = partidoObj?.enCampo || [];
 
-    // Banquillo = Convocados que no están enCampo
-    const banquilloIds = convocados.filter(id => !enCampo.includes(id));
+    // Banquillo = Convocados que no están enCampo ni expulsados
+    const expulsados = obtenerIdsExpulsados(efemeridesList);
+    const banquilloIds = convocados.filter(id => !enCampo.includes(id) && !expulsados.has(id));
     const jugadoresBanquillo = todosLosJugadores.filter(j => banquilloIds.includes(j.id));
     jugadoresBanquillo.sort(compararJugadoresPorPosicion);
 
@@ -1567,9 +1661,21 @@ function renderEfemerides() {
     const miEquipoNom = todosLosEquipos.find(eq => eq.id === partidoObj?.equipoId)?.nombre || 'Mi Equipo';
     const rivalNom = partidoObj?.rival || 'Rival';
 
+    const segundasAmarillasIds = new Set();
+    const amarillasCrono = {};
+    [...efemeridesList].reverse().forEach(ef => {
+        if (ef.jugadorId && esTarjetaAmarillaPropia(ef)) {
+            amarillasCrono[ef.jugadorId] = (amarillasCrono[ef.jugadorId] || 0) + 1;
+            if (ef.dobleAmarilla || amarillasCrono[ef.jugadorId] >= 2) {
+                segundasAmarillasIds.add(ef.id);
+            }
+        }
+    });
+
     container.innerHTML = efemeridesList.map(e => {
         const isSust = (e.tipo === 'sustitucion' || e.tipo === 'sustitucion-lesion');
         const tieneJugador = Boolean(e.jugadorId || (e.jugadorNombre && e.jugadorNombre !== 'undefined'));
+        const esDobleAm = Boolean(e.dobleAmarilla || segundasAmarillasIds.has(e.id));
 
         let desc = '';
         if (tieneJugador) {
@@ -1586,6 +1692,13 @@ function renderEfemerides() {
 
         const tInfo = extraerTiempoEfemeride(e);
         const displayTiempo = e.tiempoAnotado || formatearTiempoAnotado(tInfo.min, tInfo.sec);
+        const iconoHtml = esDobleAm
+            ? `<span class="relative inline-block w-4 h-4 shrink-0" title="Expulsión por doble amarilla">
+                    <span class="absolute left-0 top-0 w-2.5 h-3.5 rounded-[2px] bg-amber-400 border border-amber-500"></span>
+                    <span class="absolute right-0 bottom-0 w-2.5 h-3.5 rounded-[2px] bg-rose-600 border border-rose-700"></span>
+               </span>`
+            : `<i class="fa-solid ${e.icon} ${e.color} text-xs sm:text-sm"></i>`;
+        const tituloAccion = esDobleAm ? '2ª Amarilla (Tarjeta Roja)' : e.nombre;
 
         return `
             <div class="flex items-center gap-2 sm:gap-3 p-1.5 sm:p-2 bg-white/80 border border-slate-100 rounded-lg shadow-sm group hover:bg-white transition-colors">
@@ -1594,10 +1707,10 @@ function renderEfemerides() {
                     <div class="text-[8px] sm:text-[9px] uppercase leading-none mt-0.5">${e.periodo}</div>
                 </div>
                 <div class="w-6 h-6 sm:w-8 sm:h-8 rounded-full bg-slate-50 flex items-center justify-center shrink-0">
-                    <i class="fa-solid ${e.icon} ${e.color} text-xs sm:text-sm"></i>
+                    ${iconoHtml}
                 </div>
                 <div class="flex-1 min-w-0">
-                    <div class="text-xs sm:text-sm font-bold text-slate-600 mb-0.5 truncate">${e.nombre}</div>
+                    <div class="text-xs sm:text-sm font-bold ${esDobleAm ? 'text-rose-600' : 'text-slate-600'} mb-0.5 truncate">${tituloAccion}</div>
                     <div class="text-[10px] sm:text-xs truncate">${desc}</div>
                 </div>
                 <div class="flex items-center gap-0.5 shrink-0">
