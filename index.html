@@ -1289,7 +1289,26 @@
                             </div>
                             <div>
                                 <label class="block text-sm font-bold mb-1">Escudo del Rival (opcional)</label>
-                                <input type="url" id="input-partido-escudo-rival" class="w-full px-3 py-2 border rounded-lg focus:ring-amber-500" placeholder="URL del Escudo del Rival">
+                                <div class="flex items-start gap-3 p-2.5 border border-slate-200 rounded-lg bg-slate-50/70">
+                                    <div class="w-12 h-12 rounded-lg border border-slate-200 bg-white flex items-center justify-center overflow-hidden shrink-0">
+                                        <img id="preview-partido-escudo-rival" src="" alt="Escudo rival" class="w-full h-full object-contain hidden">
+                                        <i id="icon-partido-escudo-rival" class="fa-solid fa-shield text-slate-300 text-lg"></i>
+                                    </div>
+                                    <div class="flex-1 min-w-0 space-y-1.5">
+                                        <div class="flex flex-wrap items-center gap-2">
+                                            <label for="input-partido-escudo-rival-file" class="px-2.5 py-1 bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 rounded-md text-xs font-semibold cursor-pointer inline-flex items-center gap-1.5 transition-colors">
+                                                <i class="fa-solid fa-upload text-amber-500"></i> Subir imagen
+                                            </label>
+                                            <input type="file" id="input-partido-escudo-rival-file" accept="image/*" class="hidden">
+                                            <button type="button" id="btn-clear-partido-escudo-rival" class="hidden px-2 py-1 text-xs font-medium text-red-600 hover:bg-red-50 rounded-md transition-colors">
+                                                <i class="fa-solid fa-xmark mr-0.5"></i> Quitar
+                                            </button>
+                                        </div>
+                                        <input type="url" id="input-partido-escudo-rival" class="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-md focus:ring-amber-500" placeholder="O pega la URL del escudo">
+                                        <input type="hidden" id="input-partido-escudo-rival-value">
+                                        <p id="status-partido-escudo-rival" class="text-[11px] text-slate-400 truncate">PNG, JPG, WebP o SVG (se optimiza automáticamente)</p>
+                                    </div>
+                                </div>
                             </div>
                             <div class="grid grid-cols-2 gap-4">
                                 <div>
@@ -1937,7 +1956,29 @@
                         </select>
                         <input type="text" id="input-equipo-temporada" class="w-full px-3 py-2 border rounded-lg focus:ring-blue-500" placeholder="Temporada (ej. 24/25)">
                     </div>
-                    <input type="url" id="input-equipo-escudo" class="w-full px-3 py-2 border rounded-lg focus:ring-blue-500" placeholder="URL del Escudo (opcional)">
+                    <div>
+                        <label class="block text-sm font-bold text-slate-700 mb-1">Escudo del Equipo (opcional)</label>
+                        <div class="flex items-start gap-3 p-2.5 border border-slate-200 rounded-lg bg-slate-50/70">
+                            <div class="w-12 h-12 rounded-lg border border-slate-200 bg-white flex items-center justify-center overflow-hidden shrink-0">
+                                <img id="preview-equipo-escudo" src="" alt="Escudo del equipo" class="w-full h-full object-contain hidden">
+                                <i id="icon-equipo-escudo" class="fa-solid fa-shield text-slate-300 text-lg"></i>
+                            </div>
+                            <div class="flex-1 min-w-0 space-y-1.5">
+                                <div class="flex flex-wrap items-center gap-2">
+                                    <label for="input-equipo-escudo-file" class="px-2.5 py-1 bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 rounded-md text-xs font-semibold cursor-pointer inline-flex items-center gap-1.5 transition-colors">
+                                        <i class="fa-solid fa-upload text-blue-500"></i> Subir imagen
+                                    </label>
+                                    <input type="file" id="input-equipo-escudo-file" accept="image/*" class="hidden">
+                                    <button type="button" id="btn-clear-equipo-escudo" class="hidden px-2 py-1 text-xs font-medium text-red-600 hover:bg-red-50 rounded-md transition-colors">
+                                        <i class="fa-solid fa-xmark mr-0.5"></i> Quitar
+                                    </button>
+                                </div>
+                                <input type="url" id="input-equipo-escudo" class="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-md focus:ring-blue-500" placeholder="O pega la URL del escudo">
+                                <input type="hidden" id="input-equipo-escudo-value">
+                                <p id="status-equipo-escudo" class="text-[11px] text-slate-400 truncate">PNG, JPG, WebP o SVG (se optimiza automáticamente)</p>
+                            </div>
+                        </div>
+                    </div>
                 </form>
             </div>
             <div class="px-6 py-4 border-t flex justify-end space-x-3">

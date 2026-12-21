@@ -1,5 +1,5 @@
 import { db, collection, addDoc, onSnapshot, getDocs, deleteDoc, doc, updateDoc, query, where, auth } from './firebase-config.js';
-import { mostrarNotificacion, bindModal, confirmarAccion } from './ui.js';
+import { mostrarNotificacion, bindModal, confirmarAccion, setupEscudoPicker } from './ui.js';
 import { todosLosJugadores, equipoIdActivo } from './mod-jugadores.js';
 import { todosLosEquipos } from './mod-equipos.js';
 import { calcularJugadoresEnCampo } from './mod-directo.js';
@@ -26,6 +26,7 @@ let mostrarHistoricos = false;
 let viewModePartidos = localStorage.getItem('partidosViewMode') || 'cards';
 let partidosEventsBound = false;
 let partidoEnEdicion = null;
+let partidoEscudoPicker = null;
 
 export function recalcularResultadoPartido(partidoId) {
     return recalcularResultadoPartidoBase(partidoId, todosLosPartidos);
@@ -98,6 +99,16 @@ export function initPartidos() {
         });
 
         initModalEstadisticasPartido();
+
+        partidoEscudoPicker = setupEscudoPicker({
+            fileInputId: 'input-partido-escudo-rival-file',
+            urlInputId: 'input-partido-escudo-rival',
+            valueInputId: 'input-partido-escudo-rival-value',
+            previewImgId: 'preview-partido-escudo-rival',
+            placeholderId: 'icon-partido-escudo-rival',
+            clearBtnId: 'btn-clear-partido-escudo-rival',
+            statusId: 'status-partido-escudo-rival'
+        });
     }
 
     const prepPartido = () => {
@@ -115,6 +126,7 @@ export function initPartidos() {
         document.getElementById('form-partido').reset();
         delete document.getElementById('form-partido').dataset.editId;
         partidoEnEdicion = null;
+        partidoEscudoPicker?.reset();
         prepPartido();
     });
 
@@ -139,7 +151,7 @@ export function initPartidos() {
         const data = {
             rival: document.getElementById('input-partido-rival').value,
             esLocal: document.getElementById('input-partido-local').checked,
-            escudoRival: document.getElementById('input-partido-escudo-rival').value || '',
+            escudoRival: partidoEscudoPicker ? partidoEscudoPicker.getValue() : (document.getElementById('input-partido-escudo-rival').value || ''),
             fecha: document.getElementById('input-partido-fecha').value,
             hora: document.getElementById('input-partido-hora').value,
             lugar: document.getElementById('input-partido-lugar').value,
@@ -398,7 +410,11 @@ export function abrirEdicionPartido(par) {
     if (!par) return;
     document.getElementById('input-partido-rival').value = par.rival || '';
     document.getElementById('input-partido-local').checked = par.esLocal !== false;
-    document.getElementById('input-partido-escudo-rival').value = par.escudoRival || '';
+    if (partidoEscudoPicker) {
+        partidoEscudoPicker.setValue(par.escudoRival || '');
+    } else {
+        document.getElementById('input-partido-escudo-rival').value = par.escudoRival || '';
+    }
     document.getElementById('input-partido-fecha').value = par.fecha || '';
     document.getElementById('input-partido-hora').value = par.hora || '';
     document.getElementById('input-partido-lugar').value = par.lugar || '';

@@ -268,3 +268,240 @@ export function renderTop3CardHTML(titulo, iconClass, colorClass, bgLightClass, 
         </div>
     `;
 }
+
+function esDataUrlImagenSegura(val) {
+    return typeof val === 'string' && /^data:image\/(png|jpeg|jpg|webp|gif);base64,/i.test(val);
+}
+
+function esUrlImagenValida(val) {
+    if (typeof val !== 'string') return false;
+    const trimmed = val.trim();
+    if (!trimmed) return false;
+    if (esDataUrlImagenSegura(trimmed)) return true;
+    try {
+        const parsed = new URL(trimmed);
+        return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+    } catch {
+        return false;
+    }
+}
+
+function comprimirEscudoArchivo(file, maxSize = 180) {
+    return new Promise((resolve, reject) => {
+        if (!file || !file.type || !file.type.startsWith('image/')) {
+            reject(new Error('Selecciona un archivo de imagen válido (PNG, JPG, WebP o SVG).'));
+            return;
+        }
+        if (file.size > 5 * 1024 * 1024) {
+            reject(new Error('La imagen supera el tamaño máximo permitido (5 MB).'));
+            return;
+        }
+
+        const reader = new FileReader();
+        reader.onerror = () => reject(new Error('No se pudo leer el archivo seleccionado.'));
+        reader.onload = (event) => {
+            const img = new Image();
+            img.onerror = () => reject(new Error('El archivo no contiene una imagen válida.'));
+            img.onload = () => {
+                const renderToDataUrl = (limit, mime, quality, fillBg = null) => {
+                    const canvas = document.createElement('canvas');
+                    const ctx = canvas.getContext('2d');
+                    if (!ctx) return '';
+
+                    let width = img.naturalWidth || img.width || limit;
+                    let height = img.naturalHeight || img.height || limit;
+
+                    if (width > height) {
+                        if (width > limit) {
+                            height = Math.max(1, Math.round((height * limit) / width));
+                            width = limit;
+                        }
+                    } else if (height > limit) {
+                        width = Math.max(1, Math.round((width * limit) / height));
+                        height = limit;
+                    }
+
+                    canvas.width = width;
+                    canvas.height = height;
+                    if (fillBg) {
+                        ctx.fillStyle = fillBg;
+                        ctx.fillRect(0, 0, width, height);
+                    }
+                    ctx.drawImage(img, 0, 0, width, height);
+                    return canvas.toDataURL(mime, quality);
+                };
+
+                // Intentar WebP (conserva transparencia y pesa muy poco); si no, PNG
+                let dataUrl = renderToDataUrl(maxSize, 'image/webp', 0.85);
+                if (!dataUrl || !dataUrl.startsWith('data:image/webp')) {
+                    dataUrl = renderToDataUrl(maxSize, 'image/png', 0.9);
+                }
+
+                // Si sigue siendo pesada para Firestore, reducir tamaño o pasar a JPEG ligero
+                if (dataUrl.length > 90000) {
+                    dataUrl = renderToDataUrl(140, 'image/webp', 0.72);
+                    if (!dataUrl || !dataUrl.startsWith('data:image/webp') || dataUrl.length > 90000) {
+                        dataUrl = renderToDataUrl(140, 'image/jpeg', 0.78, '#ffffff');
+                    }
+                }
+
+                if (!dataUrl) {
+                    reject(new Error('No se pudo procesar la imagen del escudo.'));
+                    return;
+                }
+
+                resolve(dataUrl);
+            };
+            img.src = event.target.result;
+        };
+        reader.readAsDataURL(file);
+    });
+}
+
+export function setupEscudoPicker({
+    fileInputId,
+    urlInputId,
+    valueInputId,
+    previewImgId,
+    placeholderId,
+    clearBtnId,
+    statusId,
+    maxSize = 180
+}) {
+    const fileInput = document.getElementById(fileInputId);
+    const urlInput = document.getElementById(urlInputId);
+    const valueInput = document.getElementById(valueInputId);
+    const previewImg = document.getElementById(previewImgId);
+    const placeholder = document.getElementById(placeholderId);
+    const clearBtn = document.getElementById(clearBtnId);
+    const statusEl = document.getElementById(statusId);
+    const defaultStatus = statusEl ? statusEl.textContent : '';
+
+    const setStatus = (text, isError = false) => {
+        if (!statusEl) return;
+        statusEl.textContent = text;
+        statusEl.classList.toggle('text-red-500', isError);
+        statusEl.classList.toggle('text-emerald-600', !isError && Boolean(text) && text !== defaultStatus);
+        statusEl.classList.toggle('text-slate-400', !isError && (!text || text === defaultStatus));
+    };
+
+    const showPreview = (src) => {
+        if (!previewImg || !placeholder) return;
+        if (src && esUrlImagenValida(src)) {
+            previewImg.src = src;
+            previewImg.classList.remove('hidden');
+            placeholder.classList.add('hidden');
+        } else {
+            previewImg.removeAttribute('src');
+            previewImg.classList.add('hidden');
+            placeholder.classList.remove('hidden');
+        }
+    };
+
+    const updateClearBtn = (visible) => {
+        if (!clearBtn) return;
+        clearBtn.classList.toggle('hidden', !visible);
+    };
+
+    const reset = () => {
+        if (valueInput) valueInput.value = '';
+        if (urlInput) urlInput.value = '';
+        if (fileInput) fileInput.value = '';
+        showPreview('');
+        updateClearBtn(false);
+        setStatus(defaultStatus, false);
+    };
+
+    const setValue = (rawValue) => {
+        const val = typeof rawValue === 'string' ? rawValue.trim() : '';
+        if (fileInput) fileInput.value = '';
+        if (!val) {
+            reset();
+            return;
+        }
+        if (valueInput) valueInput.value = val;
+        if (esDataUrlImagenSegura(val)) {
+            if (urlInput) urlInput.value = '';
+            const approxKb = Math.max(1, Math.round((val.length * 0.75) / 1024));
+            setStatus(`Archivo cargado (~${approxKb} KB)`, false);
+        } else {
+            if (urlInput) urlInput.value = val;
+            setStatus('Escudo cargado desde URL', false);
+        }
+        showPreview(val);
+        updateClearBtn(true);
+    };
+
+    const getValue = () => {
+        if (valueInput && valueInput.value.trim()) return valueInput.value.trim();
+        if (urlInput && urlInput.value.trim()) return urlInput.value.trim();
+        return '';
+    };
+
+    if (previewImg) {
+        previewImg.addEventListener('error', () => {
+            if (previewImg.getAttribute('src')) {
+                previewImg.classList.add('hidden');
+                if (placeholder) placeholder.classList.remove('hidden');
+                setStatus('No se pudo cargar la vista previa de la imagen', true);
+            }
+        });
+        previewImg.addEventListener('load', () => {
+            if (previewImg.getAttribute('src')) {
+                previewImg.classList.remove('hidden');
+                if (placeholder) placeholder.classList.add('hidden');
+            }
+        });
+    }
+
+    if (urlInput) {
+        urlInput.addEventListener('input', () => {
+            const urlVal = urlInput.value.trim();
+            if (fileInput) fileInput.value = '';
+            if (valueInput) valueInput.value = urlVal;
+            if (!urlVal) {
+                showPreview('');
+                updateClearBtn(false);
+                setStatus(defaultStatus, false);
+            } else if (esUrlImagenValida(urlVal)) {
+                showPreview(urlVal);
+                updateClearBtn(true);
+                setStatus('Escudo cargado desde URL', false);
+            } else {
+                showPreview('');
+                updateClearBtn(true);
+                setStatus('Introduce una URL que empiece por http:// o https://', true);
+            }
+        });
+    }
+
+    if (fileInput) {
+        fileInput.addEventListener('change', async (e) => {
+            const file = e.target.files?.[0];
+            if (!file) return;
+            setStatus('Optimizando imagen...', false);
+            try {
+                const dataUrl = await comprimirEscudoArchivo(file, maxSize);
+                if (valueInput) valueInput.value = dataUrl;
+                if (urlInput) urlInput.value = '';
+                showPreview(dataUrl);
+                updateClearBtn(true);
+                const approxKb = Math.max(1, Math.round((dataUrl.length * 0.75) / 1024));
+                setStatus(`Archivo listo: ${file.name} (~${approxKb} KB)`, false);
+            } catch (err) {
+                fileInput.value = '';
+                const msg = err?.message || 'Error al procesar el escudo';
+                setStatus(msg, true);
+                mostrarNotificacion(msg, true);
+            }
+        });
+    }
+
+    if (clearBtn) {
+        clearBtn.addEventListener('click', () => {
+            reset();
+        });
+    }
+
+    return { setValue, getValue, reset };
+}

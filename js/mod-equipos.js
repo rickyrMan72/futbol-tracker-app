@@ -1,5 +1,5 @@
 import { db, collection, addDoc, onSnapshot, deleteDoc, doc, updateDoc, query, where, auth } from './firebase-config.js';
-import { mostrarNotificacion, bindModal, confirmarAccion } from './ui.js';
+import { mostrarNotificacion, bindModal, confirmarAccion, setupEscudoPicker } from './ui.js';
 import { setEquipoActivo, equipoIdActivo } from './mod-jugadores.js';
 import { renderizarSesiones } from './mod-sesiones.js';
 import { renderizarPartidos } from './mod-partidos.js';
@@ -12,6 +12,7 @@ let equiposEventsBound = false;
 let superadminInspectedId = '';
 let superadminSearchTerm = '';
 let superadminShowAllInSelect = localStorage.getItem('superadminShowAllInSelect') === 'true';
+let equipoEscudoPicker = null;
 
 function escapeHtml(text) {
     return String(text ?? '')
@@ -111,9 +112,20 @@ export function initEquipos() {
     if (equiposEventsBound) return;
     equiposEventsBound = true;
 
+    equipoEscudoPicker = setupEscudoPicker({
+        fileInputId: 'input-equipo-escudo-file',
+        urlInputId: 'input-equipo-escudo',
+        valueInputId: 'input-equipo-escudo-value',
+        previewImgId: 'preview-equipo-escudo',
+        placeholderId: 'icon-equipo-escudo',
+        clearBtnId: 'btn-clear-equipo-escudo',
+        statusId: 'status-equipo-escudo'
+    });
+
     const closeModEq = bindModal('modal-equipo', 'btn-open-modal-equipo', 'btn-close-modal-equipo', 'btn-cancel-modal-equipo', () => {
         document.getElementById('form-equipo').reset();
         delete document.getElementById('form-equipo').dataset.editId;
+        equipoEscudoPicker?.reset();
         document.querySelector('#modal-equipo h3').innerText = "Añadir Equipo";
     });
 
@@ -130,7 +142,7 @@ export function initEquipos() {
             nombre: document.getElementById('input-equipo-nombre').value,
             modalidad: document.getElementById('input-equipo-modalidad').value,
             temporada: document.getElementById('input-equipo-temporada').value || '',
-            escudo: document.getElementById('input-equipo-escudo').value || ''
+            escudo: equipoEscudoPicker ? equipoEscudoPicker.getValue() : (document.getElementById('input-equipo-escudo').value || '')
         };
         if (!data.nombre) return alert("Falta el nombre del equipo");
         
@@ -216,7 +228,11 @@ export function initEquipos() {
             document.getElementById('input-equipo-nombre').value = equipo.nombre;
             document.getElementById('input-equipo-modalidad').value = equipo.modalidad;
             document.getElementById('input-equipo-temporada').value = equipo.temporada || '';
-            document.getElementById('input-equipo-escudo').value = equipo.escudo || '';
+            if (equipoEscudoPicker) {
+                equipoEscudoPicker.setValue(equipo.escudo || '');
+            } else {
+                document.getElementById('input-equipo-escudo').value = equipo.escudo || '';
+            }
             document.getElementById('form-equipo').dataset.editId = equipoId;
             document.querySelector('#modal-equipo h3').innerText = "Editar Equipo";
             document.getElementById('modal-equipo').classList.remove('hidden');
