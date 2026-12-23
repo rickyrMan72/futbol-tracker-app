@@ -2,6 +2,7 @@ import { auth, db, doc, getDoc, updateDoc, onSnapshot } from './firebase-config.
 import { bindModal, mostrarNotificacion, confirmarAccion } from './ui.js';
 import { equipoIdActivo } from './mod-jugadores.js';
 import { todosLosEquipos } from './mod-equipos.js';
+import { todosLosPartidos } from './mod-partidos.js';
 import { DEFAULT_ACCIONES, DEFAULT_ACCIONES_RIVAL, asegurarCornersEnLista } from './mod-directo.js';
 import {
     BASES_CAMPO_LABELS,
@@ -167,6 +168,83 @@ export function getGlobalAccionesRival() {
     return asegurarCornersEnLista(DEFAULT_ACCIONES_RIVAL);
 }
 
+function esPartidoSinJugar(par) {
+    if (!par) return false;
+    const c = par.cronometro || {};
+    if (c.periodo === 'Finalizado') return false;
+    if (c.estado === 'corriendo') return false;
+    if ((c.tiempoAcumulado || 0) > 0) return false;
+    if (c.periodo && c.periodo !== '1ª Parte') return false;
+    if (typeof par.resultado === 'string') {
+        const resLimpio = par.resultado.replace(/\s+/g, '');
+        if (/^\d+-\d+$/.test(resLimpio) && resLimpio !== '0-0') return false;
+    }
+    if (par.fecha) {
+        const hoy = new Date();
+        const hoyStr = `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, '0')}-${String(hoy.getDate()).padStart(2, '0')}`;
+        if (par.fecha < hoyStr) return false;
+    }
+    return true;
+}
+
+async function guardarYPropagarConfigGlobal(updateObj) {
+    if (!equipoIdActivo) return;
+    try {
+        await updateDoc(doc(db, 'equipos', equipoIdActivo), updateObj);
+    } catch (err) {
+        console.error('Error al guardar configuración global:', err);
+        mostrarNotificacion('Error al guardar configuración global', true);
+        return;
+    }
+
+    const pendientes = (todosLosPartidos || []).filter(
+        par => par && par.equipoId === equipoIdActivo && esPartidoSinJugar(par)
+    );
+
+    if (pendientes.length === 0) {
+        mostrarNotificacion('Configuración global guardada');
+        return;
+    }
+
+    const totalPend = pendientes.length;
+    const aplicarAPendientes = await confirmarAccion(
+        `Cambios guardados para los nuevos partidos. Tienes <strong>${totalPend}</strong> partido${totalPend === 1 ? '' : 's'} aún sin disputar. ¿Quieres aplicar también estos cambios a ${totalPend === 1 ? 'ese partido' : 'esos partidos'}?`,
+        `Aplicar (${totalPend})`,
+        'text-emerald-600',
+        'Solo nuevos',
+        {
+            titulo: 'Actualizar partidos pendientes',
+            icono: 'fa-rotate',
+            colorIcono: 'bg-emerald-100 text-emerald-600'
+        }
+    );
+
+    if (!aplicarAPendientes) {
+        mostrarNotificacion('Guardado solo para nuevos partidos');
+        return;
+    }
+
+    try {
+        const resultados = await Promise.allSettled(
+            pendientes.map(par => updateDoc(doc(db, 'partidos', par.id), updateObj))
+        );
+        const actualizados = resultados.filter(r => r.status === 'fulfilled').length;
+        const fallidos = resultados.length - actualizados;
+
+        if (fallidos > 0) {
+            console.warn(`No se pudieron actualizar ${fallidos} partidos pendientes.`);
+            mostrarNotificacion(`Guardado. Actualizados ${actualizados}/${resultados.length} partidos pendientes`, true);
+        } else {
+            mostrarNotificacion(
+                `Guardado y aplicado a ${actualizados} partido${actualizados === 1 ? '' : 's'} pendiente${actualizados === 1 ? '' : 's'}`
+            );
+        }
+    } catch (err) {
+        console.error('Error al propagar acciones a partidos pendientes:', err);
+        mostrarNotificacion('Guardado global, pero hubo un error al actualizar los partidos pendientes', true);
+    }
+}
+
 function abrirModalGlobalAcciones() {
     if (!equipoIdActivo) {
         mostrarNotificacion('Selecciona un equipo primero', true);
@@ -258,7 +336,7 @@ function renderListaGlobalAcciones() {
                     const [draggedItem] = newList.splice(draggedItemIdx, 1);
                     newList.splice(targetIdx, 0, draggedItem);
                     const updateObj = currentGlobalTab === 'propias' ? { configAcciones: newList } : { configAccionesRival: newList };
-                    await updateDoc(doc(db, 'equipos', equipoIdActivo), updateObj);
+                    await guardarYPropagarConfigGlobal(updateObj);
                 }
             }
         });
@@ -281,7 +359,7 @@ function renderListaGlobalAcciones() {
             if (idx !== -1) {
                 newList[idx].isActive = isActive;
                 const updateObj = currentGlobalTab === 'propias' ? { configAcciones: newList } : { configAccionesRival: newList };
-                await updateDoc(doc(db, 'equipos', equipoIdActivo), updateObj);
+                await guardarYPropagarConfigGlobal(updateObj);
             }
         });
     });
@@ -310,11 +388,16 @@ function renderListaGlobalAcciones() {
     container.querySelectorAll('.btn-delete-global-accion').forEach(btn => {
         btn.addEventListener('click', async (e) => {
             const id = e.currentTarget.getAttribute('data-id');
-            if (confirm('¿Seguro que quieres eliminar esta acción de la configuración global?')) {
+            const ok = await confirmarAccion(
+                '¿Seguro que quieres eliminar esta acción de la configuración global?',
+                'Eliminar',
+                'text-rose-600'
+            );
+            if (ok) {
                 const list = currentGlobalTab === 'propias' ? getGlobalAcciones() : getGlobalAccionesRival();
                 const newList = list.filter(a => a.id !== id);
                 const updateObj = currentGlobalTab === 'propias' ? { configAcciones: newList } : { configAccionesRival: newList };
-                await updateDoc(doc(db, 'equipos', equipoIdActivo), updateObj);
+                await guardarYPropagarConfigGlobal(updateObj);
             }
         });
     });
@@ -372,7 +455,7 @@ async function guardarNuevaAccionGlobal() {
     }
 
     const updateObj = currentGlobalTab === 'propias' ? { configAcciones: newList } : { configAccionesRival: newList };
-    await updateDoc(doc(db, 'equipos', equipoIdActivo), updateObj);
+    await guardarYPropagarConfigGlobal(updateObj);
     resetFormGlobalAccion();
 }
 

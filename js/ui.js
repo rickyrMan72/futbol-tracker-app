@@ -6,9 +6,19 @@ export function mostrarNotificacion(mensaje, esError = false) {
     setTimeout(() => alerta.remove(), 3000);
 }
 
-export function confirmarAccion(mensaje, textoConfirmar = "Eliminar", colorConfirmar = "text-red-600") {
+export function confirmarAccion(
+    mensaje,
+    textoConfirmar = "Eliminar",
+    colorConfirmar = "text-red-600",
+    textoCancelar = "Cancelar",
+    opciones = {}
+) {
     // Prevent multiple modals if the user clicks quickly
     document.querySelectorAll('.confirm-overlay-dialog').forEach(el => el.remove());
+
+    const titulo = opciones.titulo || 'Confirmación';
+    const icono = opciones.icono || 'fa-triangle-exclamation';
+    const colorIcono = opciones.colorIcono || 'bg-red-100 text-red-500';
 
     return new Promise(resolve => {
         const overlay = document.createElement('div');
@@ -16,14 +26,14 @@ export function confirmarAccion(mensaje, textoConfirmar = "Eliminar", colorConfi
         overlay.innerHTML = `
             <div class="bg-white rounded-xl shadow-xl w-full max-w-sm overflow-hidden">
                 <div class="p-5 flex flex-col items-center text-center">
-                    <div class="w-12 h-12 bg-red-100 text-red-500 rounded-full flex items-center justify-center text-2xl mb-4">
-                        <i class="fa-solid fa-triangle-exclamation"></i>
+                    <div class="w-12 h-12 ${colorIcono} rounded-full flex items-center justify-center text-2xl mb-4">
+                        <i class="fa-solid ${icono}"></i>
                     </div>
-                    <h3 class="text-lg font-bold text-slate-800 mb-2">Confirmación</h3>
+                    <h3 class="text-lg font-bold text-slate-800 mb-2">${titulo}</h3>
                     <p class="text-slate-600 text-sm">${mensaje}</p>
                 </div>
                 <div class="flex border-t border-slate-100 bg-slate-50">
-                    <button id="btn-cancel-confirm" class="flex-1 py-3 text-slate-600 font-medium hover:bg-slate-100 transition-colors">Cancelar</button>
+                    <button id="btn-cancel-confirm" class="flex-1 py-3 text-slate-600 font-medium hover:bg-slate-100 transition-colors">${textoCancelar}</button>
                     <button id="btn-accept-confirm" class="flex-1 py-3 ${colorConfirmar} font-bold hover:bg-slate-100 border-l border-slate-100 transition-colors">${textoConfirmar}</button>
                 </div>
             </div>
