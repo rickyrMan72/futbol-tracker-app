@@ -267,7 +267,8 @@ function renderizarListaConvocatoria(jugadoresEquipo, par = null) {
 
         let badgeHtml = '';
         if (motivoBaja === 'Sancionado') {
-            badgeHtml = `<span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-purple-100 text-purple-800 border border-purple-200 text-[10px] font-bold shrink-0"><i class="fa-solid fa-ban text-[9px]"></i> Sancionado</span>`;
+            const pSanc = !isFinalizado && jug.estado === 'Sancionado' ? Math.max(0, parseInt(jug.partidosSancion || '0', 10) || 0) : 0;
+            badgeHtml = `<span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-purple-100 text-purple-800 border border-purple-200 text-[10px] font-bold shrink-0" title="${pSanc > 0 ? `${pSanc} ${pSanc === 1 ? 'partido' : 'partidos'} de sanción` : 'Sancionado'}"><i class="fa-solid fa-ban text-[9px]"></i> Sancionado${pSanc > 0 ? ` · ${pSanc} PJ` : ''}</span>`;
         } else if (motivoBaja === 'Lesionado') {
             badgeHtml = `<span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 border border-rose-200 text-[10px] font-bold shrink-0"><i class="fa-solid fa-truck-medical text-[9px]"></i> Lesionado</span>`;
         } else if (jug.estado === 'Tocado') {

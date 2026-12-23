@@ -372,7 +372,7 @@ export function abrirModalAccionPartido(par, efemeride = null, onSaved = null, p
 
                 if (otrasAmarillas >= 1) {
                     const ok = await confirmarAccion(
-                        `${eData.jugadorNombre || 'Este jugador'} ya tiene una tarjeta amarilla en este partido. La 2ª amarilla supone TARJETA ROJA y expulsión. ¿Registrar como doble amarilla?`,
+                        `${eData.jugadorNombre || 'Este jugador'} ya tiene una tarjeta amarilla en este partido. La 2ª amarilla supone TARJETA ROJA, expulsión y 1 partido de sanción. ¿Registrar como doble amarilla?`,
                         'Registrar 2ª Amarilla',
                         'text-rose-600'
                     );

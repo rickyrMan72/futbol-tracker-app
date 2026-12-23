@@ -1429,7 +1429,7 @@ async function registrarEfemeride(accDef, extraData = {}) {
         const previas = (efemeridesList || []).filter(ef => ef.jugadorId === jInfo.id && esTarjetaAmarillaPropia(ef)).length;
         if (previas >= 1) {
             const ok = await confirmarAccion(
-                `${jInfo.nombre} ya tiene una tarjeta amarilla. La 2ª amarilla supone TARJETA ROJA y expulsión del campo. ¿Registrar expulsión?`,
+                `${jInfo.nombre} ya tiene una tarjeta amarilla. La 2ª amarilla supone TARJETA ROJA, expulsión del campo y 1 partido de sanción. ¿Registrar expulsión?`,
                 'Registrar 2ª Amarilla',
                 'text-rose-600'
             );
@@ -1438,7 +1438,7 @@ async function registrarEfemeride(accDef, extraData = {}) {
         }
     } else if (esRojaDirecta) {
         const ok = await confirmarAccion(
-            `¿Registrar tarjeta roja y expulsión de ${jInfo.nombre}? Saldrá del campo.`,
+            `¿Registrar tarjeta roja directa y expulsión de ${jInfo.nombre}? Saldrá del campo. Podrás indicar los partidos de sanción en su ficha cuando conozcas la resolución.`,
             'Expulsar',
             'text-rose-600'
         );

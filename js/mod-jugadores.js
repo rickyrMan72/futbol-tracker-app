@@ -517,6 +517,9 @@ export function abrirFichaJugador(jug, tabInicial = 'perfil') {
 
     const estadoActualJug = jug.estado || 'Disponible';
     const sancionesActualJug = Number(jug.sancionesCount ?? (estadoActualJug === 'Sancionado' ? 1 : 0)) || 0;
+    const partidosSancionActual = estadoActualJug === 'Sancionado'
+        ? Math.max(0, parseInt(jug.partidosSancion ?? 1, 10) || 0)
+        : 0;
 
     document.getElementById('input-jugador-nombre').value = jug.nombre || '';
     document.getElementById('input-jugador-posicion').value = jug.posicion || 'Delantero';
@@ -524,6 +527,15 @@ export function abrirFichaJugador(jug, tabInicial = 'perfil') {
     document.getElementById('input-jugador-estado').value = estadoActualJug;
     const inputSanciones = document.getElementById('input-jugador-sanciones');
     if (inputSanciones) inputSanciones.value = sancionesActualJug;
+
+    const contPartSanc = document.getElementById('container-jugador-partidos-sancion');
+    const inputPartSanc = document.getElementById('input-jugador-partidos-sancion');
+    if (inputPartSanc) inputPartSanc.value = estadoActualJug === 'Sancionado' ? partidosSancionActual : 1;
+    if (contPartSanc) contPartSanc.classList.toggle('hidden', estadoActualJug !== 'Sancionado');
+    document.querySelectorAll('[data-jug-sancion-preset]').forEach(btn => {
+        const isActive = estadoActualJug === 'Sancionado' && Number(btn.dataset.jugSancionPreset) === partidosSancionActual;
+        btn.className = `w-8 h-8 rounded-lg border text-xs font-bold transition-colors ${isActive ? 'bg-purple-600 text-white border-purple-600' : 'bg-white text-slate-700 border-slate-200 hover:bg-purple-50'}`;
+    });
 
     const formJug = document.getElementById('form-jugador');
     if (formJug) {
@@ -646,15 +658,40 @@ export function initJugadores() {
         });
     }
 
+    const syncPresetsPartidosSancion = (val) => {
+        document.querySelectorAll('[data-jug-sancion-preset]').forEach(btn => {
+            const isActive = Number(btn.dataset.jugSancionPreset) === val;
+            btn.className = `w-8 h-8 rounded-lg border text-xs font-bold transition-colors ${isActive ? 'bg-purple-600 text-white border-purple-600' : 'bg-white text-slate-700 border-slate-200 hover:bg-purple-50'}`;
+        });
+    };
+
     const resetTrackingSanciones = () => {
         const formJug = document.getElementById('form-jugador');
         const inputSanc = document.getElementById('input-jugador-sanciones');
+        const contPartSanc = document.getElementById('container-jugador-partidos-sancion');
+        const inputPartSanc = document.getElementById('input-jugador-partidos-sancion');
         if (inputSanc) inputSanc.value = 0;
+        if (inputPartSanc) inputPartSanc.value = 1;
+        if (contPartSanc) contPartSanc.classList.add('hidden');
+        syncPresetsPartidosSancion(1);
         if (formJug) {
             formJug.dataset.prevEstado = 'Disponible';
             formJug.dataset.baseSanciones = '0';
         }
     };
+
+    document.querySelectorAll('[data-jug-sancion-preset]').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const val = Number(btn.dataset.jugSancionPreset) || 1;
+            const inputPartSanc = document.getElementById('input-jugador-partidos-sancion');
+            if (inputPartSanc) inputPartSanc.value = String(val);
+            syncPresetsPartidosSancion(val);
+        });
+    });
+
+    document.getElementById('input-jugador-partidos-sancion')?.addEventListener('input', (e) => {
+        syncPresetsPartidosSancion(parseInt(e.target.value, 10) || 0);
+    });
 
     const resetModalJugadorState = () => {
         jugadorActivoModal = null;
@@ -686,11 +723,24 @@ export function initJugadores() {
         selectEstadoJug.addEventListener('change', () => {
             const formJug = document.getElementById('form-jugador');
             const inputSanc = document.getElementById('input-jugador-sanciones');
+            const contPartSanc = document.getElementById('container-jugador-partidos-sancion');
+            const inputPartSanc = document.getElementById('input-jugador-partidos-sancion');
             if (!formJug || !inputSanc) return;
             const prevEstado = formJug.dataset.prevEstado || 'Disponible';
             const baseSanc = Math.max(0, parseInt(formJug.dataset.baseSanciones || '0', 10) || 0);
+            const esSanc = selectEstadoJug.value === 'Sancionado';
             if (prevEstado !== 'Sancionado') {
-                inputSanc.value = selectEstadoJug.value === 'Sancionado' ? baseSanc + 1 : baseSanc;
+                inputSanc.value = esSanc ? baseSanc + 1 : baseSanc;
+            }
+            if (contPartSanc) contPartSanc.classList.toggle('hidden', !esSanc);
+            if (esSanc && inputPartSanc) {
+                const cur = parseInt(inputPartSanc.value || '0', 10) || 0;
+                if (cur <= 0) {
+                    inputPartSanc.value = '1';
+                    syncPresetsPartidosSancion(1);
+                } else {
+                    syncPresetsPartidosSancion(cur);
+                }
             }
         });
     }
@@ -766,6 +816,9 @@ export function initJugadores() {
 
         const estadoSel = document.getElementById('input-jugador-estado').value;
         const sancionesVal = Math.max(0, parseInt(document.getElementById('input-jugador-sanciones')?.value || '0', 10) || 0);
+        const partidosSancionVal = estadoSel === 'Sancionado'
+            ? Math.max(0, Math.min(30, parseInt(document.getElementById('input-jugador-partidos-sancion')?.value || '1', 10) || 0))
+            : 0;
 
         const data = {
             nombre: document.getElementById('input-jugador-nombre').value,
@@ -773,6 +826,7 @@ export function initJugadores() {
             dorsal: parseInt(document.getElementById('input-jugador-dorsal').value),
             estado: estadoSel,
             sancionesCount: estadoSel === 'Sancionado' && sancionesVal === 0 ? 1 : sancionesVal,
+            partidosSancion: partidosSancionVal,
             equipoId: equipoIdActivo,
             foto: document.getElementById('input-jugador-foto-base64').value,
             stats: {
@@ -837,6 +891,7 @@ function renderizar() {
                 ? 'bg-red-500'
                 : (jug.estado === 'Sancionado' ? 'bg-purple-600' : 'bg-emerald-500'));
         const numSanciones = Number(jug.sancionesCount || 0);
+        const partidosSancionJug = jug.estado === 'Sancionado' ? Math.max(0, parseInt(jug.partidosSancion || '0', 10) || 0) : 0;
         const stats = jug.stats || { media: 50, ritmo: 50, tiro: 50, pase: 50, regate: 50, defensa: 50, fisico: 50 };
         const valData = valoracionesMediasJugadores[jug.id];
         const tienePartidos = Boolean(valData && valData.jugados > 0 && valData.media !== null);
@@ -917,11 +972,12 @@ function renderizar() {
                     ${badgeValTable}
                 </td>
                 <td class="px-4 py-3">
-                    <div class="flex items-center gap-2">
+                    <div class="flex flex-wrap items-center gap-1.5">
                         <div class="flex items-center">
                             <div class="w-2.5 h-2.5 ${color} rounded-full mr-2"></div>
                             <span class="text-xs font-medium ${jug.estado === 'Sancionado' ? 'text-purple-700 font-bold' : ''}">${jug.estado || 'Disponible'}</span>
                         </div>
+                        ${partidosSancionJug > 0 ? `<span class="text-[10px] font-bold text-white bg-purple-600 px-1.5 py-0.5 rounded" title="${partidosSancionJug === 1 ? '1 partido de sanción' : `${partidosSancionJug} partidos de sanción`}">${partidosSancionJug} PJ</span>` : ''}
                         ${numSanciones > 0 ? `<span class="text-[10px] font-bold text-purple-700 bg-purple-50 border border-purple-200 px-1.5 py-0.5 rounded" title="Veces sancionado esta temporada">${numSanciones}x sanc.</span>` : ''}
                     </div>
                 </td>
@@ -966,7 +1022,7 @@ function renderizar() {
                     </div>
                     <div class="flex flex-col items-end gap-1 pt-1 opacity-80">
                         <i class="fa-solid fa-futbol text-amber-900 text-sm drop-shadow-sm"></i>
-                        <div class="w-3 h-3 ${color} rounded-full border border-amber-900 shadow-sm" title="${jug.estado}"></div>
+                        <div class="w-3 h-3 ${color} rounded-full border border-amber-900 shadow-sm" title="${jug.estado}${partidosSancionJug > 0 ? ` (${partidosSancionJug} ${partidosSancionJug === 1 ? 'partido' : 'partidos'})` : ''}"></div>
                     </div>
                 </div>
 

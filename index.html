@@ -2132,6 +2132,25 @@
                                 <input type="number" id="input-jugador-sanciones" min="0" value="0" class="w-full px-3 py-2 border rounded-lg focus:ring-purple-500 text-sm font-semibold text-purple-900 bg-purple-50/40" title="Se incrementa automáticamente al pasar a Sancionado (editable si necesitas corregirlo)">
                             </div>
                         </div>
+
+                        <div id="container-jugador-partidos-sancion" class="hidden bg-purple-50/70 border border-purple-200 rounded-xl p-3">
+                            <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+                                <label for="input-jugador-partidos-sancion" class="text-xs font-bold text-purple-900 uppercase tracking-wider flex items-center gap-1.5">
+                                    <i class="fa-solid fa-ban text-purple-600"></i> Partidos de sanción
+                                </label>
+                                <span class="text-[10px] font-semibold text-purple-700 bg-white border border-purple-200 px-2 py-0.5 rounded">Sanción vigente</span>
+                            </div>
+                            <div class="flex items-center gap-2">
+                                <input type="number" id="input-jugador-partidos-sancion" min="0" max="30" value="1" class="w-20 px-3 py-1.5 bg-white border border-purple-300 rounded-lg text-center font-bold text-purple-900 text-sm focus:ring-2 focus:ring-purple-500">
+                                <div class="flex gap-1.5 flex-1 justify-end">
+                                    <button type="button" data-jug-sancion-preset="1" class="w-8 h-8 rounded-lg border text-xs font-bold transition-colors bg-purple-600 text-white border-purple-600">1</button>
+                                    <button type="button" data-jug-sancion-preset="2" class="w-8 h-8 rounded-lg border text-xs font-bold transition-colors bg-white text-slate-700 border-slate-200 hover:bg-purple-50">2</button>
+                                    <button type="button" data-jug-sancion-preset="3" class="w-8 h-8 rounded-lg border text-xs font-bold transition-colors bg-white text-slate-700 border-slate-200 hover:bg-purple-50">3</button>
+                                    <button type="button" data-jug-sancion-preset="4" class="w-8 h-8 rounded-lg border text-xs font-bold transition-colors bg-white text-slate-700 border-slate-200 hover:bg-purple-50">4</button>
+                                </div>
+                            </div>
+                            <p class="text-[11px] text-purple-800/80 mt-1.5">Doble amarilla: 1 partido. Roja directa: ajústalo aquí cuando conozcas la resolución del acta arbitral.</p>
+                        </div>
                         
                         <!-- Atributos y Gráfico Radar (Pentágono) -->
                         <div class="pt-4 border-t border-slate-100">

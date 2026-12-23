@@ -1,6 +1,6 @@
 import { mostrarNotificacion, extraerTiempoEfemeride, compararEfemeridesAsc, compararEfemeridesDesc, formatearTiempoAnotado, renderTop3CardHTML } from '../ui.js';
 import { todosLosJugadores } from '../mod-jugadores.js';
-import { DEFAULT_ACCIONES, DEFAULT_ACCIONES_RIVAL, asegurarCornersEnLista } from '../mod-directo.js';
+import { DEFAULT_ACCIONES, DEFAULT_ACCIONES_RIVAL, asegurarCornersEnLista, esTarjetaAmarillaPropia } from '../mod-directo.js';
 import { buildDistribucionChartConfig, buildTemporalChartConfig } from './graficos-partido.js';
 
 export function buildPdfExportElement({
@@ -173,15 +173,27 @@ export function buildPdfExportElement({
     const ordenTimeline = localStorage.getItem('statsTimelineOrder') || 'asc';
     const sortedEfems = [...efemerides].sort(ordenTimeline === 'desc' ? compararEfemeridesDesc : compararEfemeridesAsc);
 
+    const segundasAmarillasPdfIds = new Set();
+    const amarillasCronoPdf = {};
+    [...efemerides].sort(compararEfemeridesAsc).forEach(ef => {
+        if (ef.jugadorId && esTarjetaAmarillaPropia(ef)) {
+            amarillasCronoPdf[ef.jugadorId] = (amarillasCronoPdf[ef.jugadorId] || 0) + 1;
+            if (ef.dobleAmarilla || amarillasCronoPdf[ef.jugadorId] >= 2) {
+                segundasAmarillasPdfIds.add(ef.id);
+            }
+        }
+    });
+
     const configRivalPdf = asegurarCornersEnLista(par.configAccionesRival || DEFAULT_ACCIONES_RIVAL);
     const eventosTimelineHtml = sortedEfems.length === 0
         ? '<div style="padding: 40px; text-align: center; color: #94a3b8; font-style: italic;">No hay acciones registradas en el partido.</div>'
         : sortedEfems.map(ef => {
             const eTipo = ef.tipo || ef.accionId;
             const acc = configAcc.find(a => a.id === eTipo) || configRivalPdf.find(a => a.id === eTipo);
+            const esDobleAmPdf = Boolean(ef.dobleAmarilla || segundasAmarillasPdfIds.has(ef.id));
             const icon = ef.icon || (acc ? acc.icon : 'fa-bolt');
-            const cl = ef.color || (acc ? acc.color : 'text-blue-500');
-            const nom = ef.nombre || (acc ? acc.nombre : eTipo);
+            const cl = esDobleAmPdf ? 'text-rose-600' : (ef.color || (acc ? acc.color : 'text-blue-500'));
+            const nom = esDobleAmPdf ? '2ª Amarilla (Tarjeta Roja)' : (ef.nombre || (acc ? acc.nombre : eTipo));
             const tInfo = extraerTiempoEfemeride(ef);
             const displayTiempo = ef.tiempoAnotado || formatearTiempoAnotado(tInfo.min, tInfo.sec);
             const isSust = (eTipo === 'sustitucion' || eTipo === 'sustitucion-lesion');
